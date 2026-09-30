@@ -463,6 +463,7 @@ export const defaultTokenTypes: TokenTypeMap = {
   fio: null,
   groestlcoin: null,
   hedera: null,
+  hypercore: 'evm',
   hyperevm: 'evm',
   liberland: 'simple',
   litecoin: null,
@@ -561,9 +562,11 @@ export const defaultPlatformPriority: Record<string, number> = {
   fantom: 600,
   abstract: 610,
   botanix: 620,
-  // Robinhood Chain ranks last so that assets bridged onto it resolve to their
-  // canonical chain's rate rather than becoming their own pricing source.
-  robinhood: 630
+  // These chains rank after the ones their assets are bridged from, so that
+  // those assets resolve to their canonical chain's rate. A token listed on no
+  // other chain still prices off its own.
+  robinhood: 630,
+  hypercore: 650
 }
 
 export const defaultCrossChainMapping: CrossChainMapping = {
@@ -590,6 +593,20 @@ export const defaultCrossChainMapping: CrossChainMapping = {
     destChain: 'filecoin',
     currencyCode: 'tFIL',
     tokenId: null
+  },
+  // CoinGecko lists no HyperCore address for KHYPE and STHYPE. Price them off
+  // the HyperEVM contracts Hyperliquid links them to:
+  hypercore_244d19a8576a492f44ee19622f4104e4: {
+    sourceChain: 'hypercore',
+    destChain: 'hyperevm',
+    currencyCode: 'STHYPE',
+    tokenId: '94e8396e0869c9f2200760af0621afd240e1cf38'
+  },
+  hypercore_bc8a22f25703a03101630ce6b09f4baa: {
+    sourceChain: 'hypercore',
+    destChain: 'hyperevm',
+    currencyCode: 'KHYPE',
+    tokenId: 'fd739d4e423301ce9385c1fb8850539d657c296d'
   },
   // CoinGecko lists no Robinhood Chain address for the canonical USDC, USDT and
   // WBTC coins, so the automated sweep cannot reach them. Price them off their
