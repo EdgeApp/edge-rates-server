@@ -17,6 +17,11 @@ import type {
   TokenMap
 } from './types'
 
+/**
+ * A crypto key names an asset in stored rates and mappings: the pluginId alone
+ * for a native asset, or `<pluginId>_<tokenId>` for a token. A pluginId never
+ * contains `_`, but a tokenId may, so a key splits at its first `_`.
+ */
 export const toCryptoKey = (asset: EdgeAsset): string => {
   let tokenIdString = ''
   if (asset.tokenId != null) {
@@ -25,8 +30,12 @@ export const toCryptoKey = (asset: EdgeAsset): string => {
   return `${asset.pluginId}${tokenIdString}`
 }
 export const fromCryptoKey = (key: string): EdgeAsset => {
-  const [pluginId, tokenId] = key.split('_') as [string, string?]
-  return { pluginId, tokenId }
+  const separator = key.indexOf('_')
+  if (separator < 0) return { pluginId: key, tokenId: null }
+  return {
+    pluginId: key.slice(0, separator),
+    tokenId: key.slice(separator + 1)
+  }
 }
 
 // Create a tokenId from a contract address and currency code.

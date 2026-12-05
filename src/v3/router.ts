@@ -22,7 +22,7 @@ import {
 } from './types'
 import { toCryptoKey } from './utils'
 
-const fixIncomingGetRatesParams = (
+export const fixIncomingGetRatesParams = (
   rawParams: IncomingGetRatesParams,
   rightNow: Date
 ): GetRatesParams => {
@@ -39,12 +39,9 @@ const fixIncomingGetRatesParams = (
   }
 
   params.crypto.forEach(crypto => {
-    // Sanity check that the tokenId doesn't include _
-    if (
-      typeof crypto.asset.tokenId === 'string' &&
-      crypto.asset.tokenId.includes('_')
-    ) {
-      throw new Error('tokenId cannot include _')
+    // A crypto key splits at its first `_`, so only the tokenId may have one:
+    if (crypto.asset.pluginId.includes('_')) {
+      throw new Error('pluginId cannot include _')
     }
     if (crypto.isoDate == null) {
       crypto.isoDate = normalizedIsoDate
