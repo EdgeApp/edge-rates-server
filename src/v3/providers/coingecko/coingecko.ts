@@ -206,7 +206,8 @@ const tokenMapping: RateEngine = async () => {
             displayName: asset.name
           }
         } else {
-          crossChainMapping[`${edgePluginId}_${tokenId}`] = {
+          const sourceKey = toCryptoKey({ pluginId: edgePluginId, tokenId })
+          crossChainMapping[sourceKey] = {
             sourceChain: edgePluginId,
             destChain: destAsset.destChain,
             currencyCode: asset.symbol,

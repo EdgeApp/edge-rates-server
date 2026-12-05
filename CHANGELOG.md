@@ -2,15 +2,18 @@
 
 ## Unreleased
 
+- added: `ton` token type, which maps CoinGecko and CoinMarketCap jetton addresses to Edge's TON token IDs. Enable it in the `tokenTypes` settings document only after every engines process runs this version
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
+- changed: Reject a rates request with a 400 when an asset's pluginId contains `_`
 - fixed: Fall back to the bundled currency code map when the v2 currency code map has not synced from CouchDB, instead of answering every v2 rate with null and a 200 status
 - fixed: Alert on Slack when the v2 currency code map has never synced, while keeping the heartbeat healthy so a CouchDB outage does not pull every instance from the load balancer
 - fixed: Retry synced documents that fail their initial load on a five second to five minute backoff, rather than waiting for the 30 minute refresh interval
 - fixed: Log the reason each synced document fails to load during bootstrap
 - fixed: Restart the `rates_settings` changes feed when nano stops retrying it, and stop reporting a failed watcher when only its initial sync failed
 - fixed: Seed the `v2CurrencyCodeMap` document in the shape its cleaner expects, so running the database setup no longer overwrites it with a document that reads as an empty map
+- fixed: Accept token IDs that contain `_`, such as TON jetton addresses and some Sui tokens, instead of failing the whole rates request
 
 ## 3.1.0 (2025-10-25)
 

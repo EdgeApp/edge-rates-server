@@ -154,25 +154,21 @@ export type RateDocument = ReturnType<typeof asRateDocument>
 const asTokenMappingsDoc = asCouchDoc(asTokenMap)
 export const wasExistingMappings = uncleaner(asTokenMappingsDoc)
 
-type TokenType =
-  | 'simple'
-  | 'evm'
-  | 'cosmos'
-  | 'xrpl'
-  | 'colon-delimited'
-  | 'lowercase'
-  | null
+// Inside `asEither`, a nested `asValue('...')` call widens its literals to
+// `string`, so the names sit in a const tuple to keep `TokenType` a union of
+// literals:
+const tokenTypeNames = [
+  'simple',
+  'evm',
+  'cosmos',
+  'xrpl',
+  'colon-delimited',
+  'lowercase',
+  'ton'
+] as const
+const asTokenType = asEither(asValue(...tokenTypeNames), asNull)
+type TokenType = ReturnType<typeof asTokenType>
 export type TokenTypeMap = Record<string, TokenType>
-
-const asTokenType = asEither(
-  asValue('simple'),
-  asValue('evm'),
-  asValue('cosmos'),
-  asValue('xrpl'),
-  asValue('colon-delimited'),
-  asValue('lowercase'),
-  asNull
-)
 export const asTokenTypeMap = asObject(asTokenType)
 
 export const asCrossChainMapping = asObject(

@@ -488,7 +488,7 @@ export const defaultTokenTypes: TokenTypeMap = {
   telos: null,
   tezos: null,
   thorchainrune: 'cosmos',
-  ton: null,
+  ton: 'ton',
   tron: 'simple',
   ufo: null,
   vertcoin: null,
