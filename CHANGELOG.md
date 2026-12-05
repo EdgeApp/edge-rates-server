@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- added: `ton` token type, which maps CoinGecko and CoinMarketCap jetton addresses to Edge's TON token IDs. Enable it in the `tokenTypes` settings document only after every engines process runs this version
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support

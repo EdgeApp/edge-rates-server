@@ -113,6 +113,14 @@ export const createTokenId = (
       return null
     }
 
+    // TON jetton support:
+    case 'ton': {
+      if (contractAddress != null) {
+        return toTonJettonTokenId(contractAddress)
+      }
+      return null
+    }
+
     default: {
       // No token support:
       if (contractAddress != null) {
@@ -439,4 +447,65 @@ export const retrySyncUntilLoaded = (
   }
 
   attempt()
+}
+
+/**
+ * Convert a TON address to Edge's tokenId for a jetton: the bounceable,
+ * url-safe, mainnet friendly form of the jetton master address.
+ *
+ * Accepts the raw form `<workchain>:<64 hex digits>`, or the 48 character
+ * friendly form in standard or url-safe base64, bounceable or not, with or
+ * without the testnet flag. A friendly address is 36 bytes: a tag byte, the
+ * workchain as a signed byte, the 32 byte account hash, and a big-endian
+ * CRC16-XMODEM checksum of the first 34 bytes.
+ */
+const toTonJettonTokenId = (address: string): string => {
+  const bounceableTag = 0x11
+  const nonBounceableTag = 0x51
+  const testnetFlag = 0x80
+
+  const bytes = Buffer.alloc(36)
+  const raw = /^(-?\d{1,3}):([0-9a-fA-F]{64})$/.exec(address)
+  if (raw != null) {
+    const workchain = Number(raw[1])
+    if (workchain < -128 || workchain > 127) {
+      throw new Error('Invalid TON address workchain')
+    }
+    bytes.writeInt8(workchain, 1)
+    Buffer.from(raw[2], 'hex').copy(bytes, 2)
+  } else {
+    // Node decodes both base64 alphabets, and 48 characters hold 36 bytes:
+    if (!/^[A-Za-z0-9+/_-]{48}$/.test(address)) {
+      throw new Error('Invalid TON address')
+    }
+    const friendly = Buffer.from(address, 'base64')
+    if (crc16Xmodem(friendly.subarray(0, 34)) !== friendly.readUInt16BE(34)) {
+      throw new Error('Invalid TON address checksum')
+    }
+    const tag = friendly[0] & ~testnetFlag
+    if (tag !== bounceableTag && tag !== nonBounceableTag) {
+      throw new Error('Invalid TON address tag')
+    }
+    friendly.copy(bytes, 1, 1, 34)
+  }
+
+  bytes[0] = bounceableTag
+  bytes.writeUInt16BE(crc16Xmodem(bytes.subarray(0, 34)), 34)
+  return bytes.toString('base64').replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+/**
+ * CRC-16/XMODEM: polynomial 0x1021, zero initial value, no reflection.
+ */
+const crc16Xmodem = (bytes: Uint8Array): number => {
+  let crc = 0
+  for (const byte of bytes) {
+    crc ^= byte << 8
+    for (let bit = 0; bit < 8; bit++) {
+      const carry = (crc & 0x8000) !== 0
+      crc = (crc << 1) & 0xffff
+      if (carry) crc ^= 0x1021
+    }
+  }
+  return crc
 }
