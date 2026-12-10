@@ -17,6 +17,10 @@ import type {
   TokenMap
 } from './types'
 
+/** A finite number above zero, the only usable rate or price. */
+export const isPositiveNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+
 export const toCryptoKey = (asset: EdgeAsset): string => {
   let tokenIdString = ''
   if (asset.tokenId != null) {
