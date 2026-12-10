@@ -33,6 +33,30 @@ export const dbData: nano.DocumentScope<RateDocument> =
 const asRatesDoc = asCouchDoc(asRateDocument)
 const wasRatesDoc = uncleaner(asRatesDoc)
 
+/**
+ * Reads `rates_data` documents by id, leaving out missing, deleted and
+ * malformed ones. The fixed-rates mode reads its stored history with this.
+ */
+export const readRateDocs = async (
+  ids: string[]
+): Promise<Map<string, RateDocument>> => {
+  const out = new Map<string, RateDocument>()
+  const documents = await bulkGet<RateDocument>(
+    config.couchUri,
+    'rates_data',
+    ids.map(id => ({ id }))
+  )
+  for (const result of documents.results) {
+    for (const doc of result.docs) {
+      if ('error' in doc) continue
+      if (asMaybe(asDeletedCouchDoc)(doc.ok) != null) continue
+      const rateDoc = asMaybe(asRatesDoc)(doc.ok)?.doc
+      if (rateDoc != null) out.set(result.id, rateDoc)
+    }
+  }
+  return out
+}
+
 export const couch: RateProvider = {
   providerId: 'couch',
   type: 'db',

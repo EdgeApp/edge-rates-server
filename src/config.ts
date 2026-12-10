@@ -1,11 +1,14 @@
 import { makeConfig } from 'cleaner-config'
 import {
   asArray,
+  asEither,
   asMaybe,
+  asNull,
   asNumber,
   asObject,
   asOptional,
-  asString
+  asString,
+  type Cleaner
 } from 'cleaners'
 
 // Customization:
@@ -70,6 +73,40 @@ const providerDefaults = {
     uri: 'http://ar.coinmonitor.info'
   }
 }
+
+// Fixed rates:
+
+/**
+ * One fixed-rates override. A crypto override names `pluginId` (and
+ * `tokenId`) and gives USD per one unit of that asset. A fiat override names
+ * `fiatCurrency` and gives units of that fiat per one USD. Both kinds share one
+ * shape here so `checkFixedRates` can name an override that has both keys, or
+ * neither, rather than the cleaner silently dropping one of them.
+ */
+const asFixedRateOverride = asObject({
+  rate: asNumber,
+  pluginId: asOptional(asString),
+  tokenId: asOptional(asEither(asString, asNull)),
+  fiatCurrency: asOptional(asString)
+})
+
+export interface FixedRateOverride {
+  rate: number
+  pluginId?: string
+  tokenId?: string | null
+  fiatCurrency?: string
+}
+
+export interface FixedRates {
+  /** The USD price of one unit of every crypto asset with no override */
+  default: number
+  overrides: FixedRateOverride[]
+}
+
+export const asFixedRates: Cleaner<FixedRates> = asObject({
+  default: asNumber,
+  overrides: asOptional(asArray(asFixedRateOverride), [])
+})
 
 // Config:
 
@@ -223,7 +260,13 @@ export const asConfig = asObject({
   coinrankOffsetSeconds: asOptional(asNumber, 0),
   ratesOffsetSeconds: asOptional(asNumber, 0),
 
-  ratesLookbackLimit: asOptional(asNumber, 604800000)
+  ratesLookbackLimit: asOptional(asNumber, 604800000),
+
+  /**
+   * Answer every rate from this config and the stored `rates_data` history
+   * instead of the providers. See README "Fixed rates".
+   */
+  fixedRates: asOptional(asFixedRates)
 })
 
 export const config = makeConfig(asConfig, 'serverConfig.json')

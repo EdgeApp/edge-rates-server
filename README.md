@@ -62,6 +62,51 @@ Launch pm2 on restart
     pm2 monit
     pm2 logs <ratesServer|ratesEngine|'all'>
 
+### Fixed rates
+
+For test environments, the v3 server (`yarn startV3`) can answer every rate from
+`serverConfig.json` instead of the rate providers:
+
+```json
+{
+  "fixedRates": {
+    "default": 10000,
+    "overrides": [
+      { "rate": 60000, "pluginId": "bitcoin", "tokenId": null },
+      { "rate": 0.9, "fiatCurrency": "iso:EUR" }
+    ]
+  }
+}
+```
+
+Everything is anchored on USD:
+
+- `default` is the USD price of one unit of every crypto asset.
+- A crypto override (`pluginId`, and `tokenId`, which defaults to `null`) gives
+  the USD price of one unit of that asset only. It applies to the canonical asset,
+  after the cross-chain mappings.
+- A fiat override (`fiatCurrency`, as `iso:` plus three capital letters) gives
+  the units of that fiat per one USD. Any other fiat is 1:1 with USD.
+
+Every pair derives from these values:
+
+- crypto to fiat X = USD price of the asset × units of X per USD
+- fiat A to fiat B = units of B per USD ÷ units of A per USD
+- crypto A to crypto B = USD price of A ÷ USD price of B
+
+So the example gives $60,000 and €54,000 per BTC, €9,000 per ETH, and 0.9 EUR per
+USD. `/v3/rates` answers from these, and the v2 routes answer through it.
+
+These are the current rates. Historical rates come from the `rates_data`
+database, in the documents the couch provider reads (keyed by the 5-minute bucket
+for crypto and midnight UTC for fiat, holding `crypto[<pluginId>_<tokenId>].USD`
+and `fiat[<code>].USD`, which is USD per one unit of the fiat). Each value missing
+from the date's document falls back to the config on its own.
+
+In this mode no provider, Redis tier or leaderboard is used, and
+`yarn startV3Engines` prints `fixed rates: no engines run` and exits. The server
+refuses to start on an invalid `fixedRates`, naming the field.
+
 ### Terminate SSL using Caddy
 
 Please see our [Caddy setup documentation](./docs/caddySetup.md) for details.
