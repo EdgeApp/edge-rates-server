@@ -1,5 +1,7 @@
+import { config } from '../config'
 import { snooze } from '../utils/utils'
 import { ONE_HOUR } from './constants'
+import { checkFixedRates } from './fixedRates'
 import {
   apiProviders,
   dbProviders,
@@ -38,12 +40,23 @@ const createEngineLoop = async (
   }
 }
 
-const startEngines = (): void => {
+/**
+ * Starts every provider's engine loops and returns how many it started.
+ * In fixed-rates mode no provider runs, so it starts none.
+ */
+export const startEngines = (): number => {
+  if (config.fixedRates != null) {
+    console.log('fixed rates: no engines run')
+    return 0
+  }
+
+  let started = 0
   const providers = [...memoryProviders, ...dbProviders, ...apiProviders]
   for (const provider of providers) {
     if (provider.engines == null) continue
 
     for (const engine of provider.engines) {
+      ++started
       createEngineLoop(
         provider.providerId,
         engine.engine,
@@ -56,14 +69,24 @@ const startEngines = (): void => {
       })
     }
   }
+  return started
 }
 
 async function main(): Promise<void> {
+  if (config.fixedRates != null) {
+    checkFixedRates(config.fixedRates)
+    startEngines()
+    // The provider modules hold Redis open, which would keep this alive:
+    process.exit(0)
+  }
   await bootstrapV3SyncedDocs()
   startEngines()
 }
 
-main().catch((error: unknown) => {
-  console.error(error)
-  process.exit(1)
-})
+// Tests import `startEngines` without starting the engines:
+if (require.main === module) {
+  main().catch((error: unknown) => {
+    console.error(error)
+    process.exit(1)
+  })
+}
