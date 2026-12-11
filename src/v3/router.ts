@@ -307,6 +307,10 @@ export const heartbeatV3 = async (
   }
   if (syncedV2Map) warnedUnsyncedV2Map = false
 
+  // Ask for bitcoin only. A fiat code would make the check depend on the fiat
+  // API providers whenever the day's rate is not cached yet, as just after
+  // midnight UTC, so an outage at one provider would fail this route on every
+  // instance at once and leave Caddy no upstream for any route:
   const testData = {
     targetFiat: 'USD',
     crypto: [
@@ -317,11 +321,7 @@ export const heartbeatV3 = async (
         }
       }
     ],
-    fiat: [
-      {
-        fiatCode: 'EUR'
-      }
-    ]
+    fiat: []
   }
 
   const response = await fetch(
@@ -346,8 +346,7 @@ export const heartbeatV3 = async (
   const json = await response.json()
   const data = asGetRatesParams(json)
   const btcRate = data.crypto.find(c => c.asset.pluginId === 'bitcoin')
-  const eurRate = data.fiat.find(f => f.fiatCode === 'EUR')
-  if (btcRate == null || eurRate == null) {
+  if (btcRate == null) {
     slackPoster('Rates server heartbeat failed').catch(console.error)
     return {
       status: 500,
