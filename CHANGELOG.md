@@ -6,7 +6,7 @@
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
-- changed: Ask currencyconverter for runs of past dates in one ranged request instead of one request per date
+- changed: Ask currencyconverter for runs of past dates in one ranged request instead of one request per date, falling back to one request per date when a range request fails or comes back short
 - changed: Timestamp the pm2 logs
 - fixed: Check only bitcoin in the heartbeat, so a fiat provider outage cannot fail every instance's health check and leave the load balancers with no upstream
 - fixed: Time out currencyconverter requests after three seconds, so a hung request cannot stall fiat lookups
