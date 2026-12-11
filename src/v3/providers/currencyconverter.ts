@@ -85,10 +85,60 @@ const fetchHistoricalRates = async (
     const rates: NumberMap = {}
     for (const [key, byDay] of Object.entries(quotes)) {
       const rate = byDay[days[i]]
+      if (rate == null && first !== last) {
+        // A range that comes back short, as a plan cap on its length might
+        // cut it, is treated as failed so the caller asks for each day alone:
+        throw new Error(
+          `currencyconverter range ${first} to ${last} has no ${key} rate for ${days[i]}`
+        )
+      }
       if (rate != null) rates[key.replace(`_${targetFiat}`, '')] = rate
     }
     out.set(date, rates)
   })
+  return out
+}
+
+type FetchHistoricalRates = typeof fetchHistoricalRates
+
+/**
+ * Fetch past rates for every date in `codesByDate`, one ranged request per run
+ * of dates. The range endpoint is experimental, so a run whose request fails
+ * falls back to one request per date, asking for that date's codes only, as
+ * this provider did before it used ranges.
+ */
+export const fetchPastRates = async (
+  targetFiat: string,
+  codesByDate: Map<string, string[]>,
+  fetchRates: FetchHistoricalRates = fetchHistoricalRates
+): Promise<RateBuckets> => {
+  const allCodes = Array.from(new Set(Array.from(codesByDate.values()).flat()))
+  const out: RateBuckets = new Map()
+
+  const fetchRun = async (dates: string[]): Promise<void> => {
+    let results: RateBuckets
+    try {
+      results = await fetchRates(targetFiat, allCodes, dates)
+    } catch (error: unknown) {
+      if (dates.length === 1) throw error
+      console.error(
+        `currencyconverter range request failed, asking for its ${dates.length} dates one at a time`,
+        error
+      )
+      const perDate = await Promise.all(
+        dates.map(
+          async date =>
+            await fetchRates(targetFiat, codesByDate.get(date) ?? [], [date])
+        )
+      )
+      results = new Map(perDate.flatMap(buckets => Array.from(buckets)))
+    }
+    results.forEach((rates, date) => out.set(date, rates))
+  }
+
+  await Promise.all(
+    groupDateRanges(Array.from(codesByDate.keys())).map(fetchRun)
+  )
   return out
 }
 
@@ -130,8 +180,7 @@ export const currencyconverter: RateProvider = {
 
     const allResults: RateBuckets = new Map()
     const promises: Array<Promise<void>> = []
-    const pastDates: string[] = []
-    const pastCodes = new Set<string>()
+    const pastCodesByDate = new Map<string, string[]>()
     rateBuckets.forEach((ids, date) => {
       if (isCurrentFiat(new Date(date), rightNow)) {
         promises.push(
@@ -140,21 +189,18 @@ export const currencyconverter: RateProvider = {
           })
         )
       } else {
-        pastDates.push(date)
-        ids.forEach(id => pastCodes.add(id))
+        pastCodesByDate.set(date, Array.from(ids))
       }
     })
 
     // Every past day shares one request per range, asking for the codes wanted
     // on any of them. `expandReturnedFiatRates` only reads the codes each day
     // asked for:
-    for (const dates of groupDateRanges(pastDates)) {
+    if (pastCodesByDate.size > 0) {
       promises.push(
-        fetchHistoricalRates(targetFiat, Array.from(pastCodes), dates).then(
-          results => {
-            results.forEach((rates, date) => allResults.set(date, rates))
-          }
-        )
+        fetchPastRates(targetFiat, pastCodesByDate).then(results => {
+          results.forEach((rates, date) => allResults.set(date, rates))
+        })
       )
     }
     await Promise.all(promises)
