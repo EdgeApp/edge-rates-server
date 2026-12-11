@@ -2,6 +2,7 @@ import { asNumber, asObject } from 'cleaners'
 import fetch from 'node-fetch'
 
 import { config } from '../../config'
+import { THREE_SECONDS } from '../constants'
 import type { NumberMap, RateBuckets, RateProvider } from '../types'
 import {
   expandReturnedFiatRates,
@@ -33,8 +34,12 @@ const fetchCurrencyConverter = async (
 
   const pairs = codes.map(code => `${code}_${targetFiat}`).join(',')
 
+  // `getRates` awaits each provider in turn, so a request that hangs here holds
+  // up every fiat lookup behind it. Cloudflare in front of currencyconverter
+  // can take many seconds to answer 521 or 522 while the API is down:
   const response = await fetch(
-    `${uri}/api/v8/convert?q=${pairs}${dateString}&apiKey=${apiKey}&compact=ultra`
+    `${uri}/api/v8/convert?q=${pairs}${dateString}&apiKey=${apiKey}&compact=ultra`,
+    { timeout: THREE_SECONDS }
   )
 
   if (!response.ok) {
