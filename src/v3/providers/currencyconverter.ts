@@ -2,7 +2,7 @@ import { asNumber, asObject } from 'cleaners'
 import fetch from 'node-fetch'
 
 import { config } from '../../config'
-import { THREE_SECONDS } from '../constants'
+import { THREE_SECONDS, TWENTY_FOUR_HOURS } from '../constants'
 import type { NumberMap, RateBuckets, RateProvider } from '../types'
 import {
   expandReturnedFiatRates,
@@ -20,25 +20,21 @@ const asCurrencyConvertorQuotes = asObject(asNumber)
 
 const dateOnly = (date: string): string => date.split('T')[0]
 
-const fetchCurrencyConverter = async (
+// The longest `date` to `endDate` range one request may ask for:
+const MAX_RANGE_DAYS = 365
+
+const fetchQuotes = async (
   targetFiat: string,
   codes: string[],
-  date?: string
-): Promise<NumberMap> => {
-  if (codes.length === 0) return {}
-
-  let dateString = ''
-  if (date != null) {
-    dateString = `&date=${dateOnly(date)}`
-  }
-
+  dateParams: string
+): Promise<unknown> => {
   const pairs = codes.map(code => `${code}_${targetFiat}`).join(',')
 
   // `getRates` awaits each provider in turn, so a request that hangs here holds
   // up every fiat lookup behind it. Cloudflare in front of currencyconverter
   // can take many seconds to answer 521 or 522 while the API is down:
   const response = await fetch(
-    `${uri}/api/v8/convert?q=${pairs}${dateString}&apiKey=${apiKey}&compact=ultra`,
+    `${uri}/api/v8/convert?q=${pairs}${dateParams}&apiKey=${apiKey}&compact=ultra`,
     { timeout: THREE_SECONDS }
   )
 
@@ -48,23 +44,75 @@ const fetchCurrencyConverter = async (
     )
   }
 
-  const data = await response.json()
+  return await response.json()
+}
 
-  if (date == null) {
-    const quotes = asCurrencyConvertorQuotes(data)
-    const out: NumberMap = {}
-    for (const [key, value] of Object.entries(quotes)) {
-      out[key.replace(`_${targetFiat}`, '')] = value
-    }
-    return out
-  } else {
-    const quotes = asObject(asCurrencyConvertorQuotes)(data)
-    const out: NumberMap = {}
-    for (const [key, value] of Object.entries(quotes)) {
-      out[key.replace(`_${targetFiat}`, '')] = value[dateOnly(date)]
-    }
-    return out
+const fetchCurrentRates = async (
+  targetFiat: string,
+  codes: string[]
+): Promise<NumberMap> => {
+  const quotes = asCurrencyConvertorQuotes(
+    await fetchQuotes(targetFiat, codes, '')
+  )
+  const out: NumberMap = {}
+  for (const [key, value] of Object.entries(quotes)) {
+    out[key.replace(`_${targetFiat}`, '')] = value
   }
+  return out
+}
+
+/**
+ * Fetch past rates for a run of days in one request. currencyconverter answers
+ * a `date` to `endDate` range with every day in it, keyed by `YYYY-MM-DD`.
+ * Returns the rates for the requested days only, keyed like `dates`.
+ */
+const fetchHistoricalRates = async (
+  targetFiat: string,
+  codes: string[],
+  dates: string[]
+): Promise<RateBuckets> => {
+  const days = dates.map(dateOnly)
+  const first = days[0]
+  const last = days[days.length - 1]
+  const dateParams =
+    first === last ? `&date=${first}` : `&date=${first}&endDate=${last}`
+
+  const quotes = asObject(asCurrencyConvertorQuotes)(
+    await fetchQuotes(targetFiat, codes, dateParams)
+  )
+  const out: RateBuckets = new Map()
+  dates.forEach((date, i) => {
+    const rates: NumberMap = {}
+    for (const [key, byDay] of Object.entries(quotes)) {
+      const rate = byDay[days[i]]
+      if (rate != null) rates[key.replace(`_${targetFiat}`, '')] = rate
+    }
+    out.set(date, rates)
+  })
+  return out
+}
+
+/**
+ * Split ISO dates into sorted runs that each fit one range request.
+ */
+export const groupDateRanges = (
+  dates: string[],
+  maxDays: number = MAX_RANGE_DAYS
+): string[][] => {
+  const sorted = [...dates].sort()
+  const groups: string[][] = []
+  for (const date of sorted) {
+    const group = groups[groups.length - 1]
+    if (
+      group != null &&
+      Date.parse(date) - Date.parse(group[0]) < maxDays * TWENTY_FOUR_HOURS
+    ) {
+      group.push(date)
+    } else {
+      groups.push([date])
+    }
+  }
+  return groups
 }
 
 export const currencyconverter: RateProvider = {
@@ -82,23 +130,33 @@ export const currencyconverter: RateProvider = {
 
     const allResults: RateBuckets = new Map()
     const promises: Array<Promise<void>> = []
+    const pastDates: string[] = []
+    const pastCodes = new Set<string>()
     rateBuckets.forEach((ids, date) => {
       if (isCurrentFiat(new Date(date), rightNow)) {
         promises.push(
-          fetchCurrencyConverter(targetFiat, Array.from(ids)).then(results => {
+          fetchCurrentRates(targetFiat, Array.from(ids)).then(results => {
             allResults.set(date, results)
           })
         )
       } else {
-        promises.push(
-          fetchCurrencyConverter(targetFiat, Array.from(ids), date).then(
-            results => {
-              allResults.set(date, results)
-            }
-          )
-        )
+        pastDates.push(date)
+        ids.forEach(id => pastCodes.add(id))
       }
     })
+
+    // Every past day shares one request per range, asking for the codes wanted
+    // on any of them. `expandReturnedFiatRates` only reads the codes each day
+    // asked for:
+    for (const dates of groupDateRanges(pastDates)) {
+      promises.push(
+        fetchHistoricalRates(targetFiat, Array.from(pastCodes), dates).then(
+          results => {
+            results.forEach((rates, date) => allResults.set(date, rates))
+          }
+        )
+      )
+    }
     await Promise.all(promises)
 
     const out = expandReturnedFiatRates(requestedRates, allResults)
