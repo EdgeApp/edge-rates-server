@@ -75,32 +75,45 @@ describe('currencyconverter fetchPastRates', () => {
 
   const codesByDate = new Map([
     [day('2024-01-01'), ['EUR']],
-    [day('2024-01-02'), ['GBP']]
+    [day('2024-01-02'), ['EUR', 'GBP']]
   ])
 
-  it('should ask for a run of dates in one request', async () => {
+  // Calls finish in no set order, so compare them sorted:
+  const sorted = (calls: Call[]): Call[] =>
+    [...calls].sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b))
+    )
+
+  it('should ask for each code over its dates, one pair per request', async () => {
     const { calls, fetchRates } = makeFetch(true)
     const out = await fetchPastRates('USD', codesByDate, fetchRates)
 
-    assert.deepEqual(calls, [
-      { codes: ['EUR', 'GBP'], dates: [day('2024-01-01'), day('2024-01-02')] }
-    ])
-    assert.deepEqual(Array.from(out.keys()), [
-      day('2024-01-01'),
-      day('2024-01-02')
-    ])
+    assert.deepEqual(
+      sorted(calls),
+      sorted([
+        { codes: ['EUR'], dates: [day('2024-01-01'), day('2024-01-02')] },
+        { codes: ['GBP'], dates: [day('2024-01-02')] }
+      ])
+    )
+    assert.deepEqual(out.get(day('2024-01-01')), { EUR: 1 })
+    assert.deepEqual(out.get(day('2024-01-02')), { EUR: 1, GBP: 1 })
   })
 
-  it('should ask for each date alone when the range request fails', async () => {
+  it('should ask for each date alone when a range request fails', async () => {
     const { calls, fetchRates } = makeFetch(false)
     const out = await fetchPastRates('USD', codesByDate, fetchRates)
 
-    assert.deepEqual(calls.slice(1), [
-      { codes: ['EUR'], dates: [day('2024-01-01')] },
-      { codes: ['GBP'], dates: [day('2024-01-02')] }
-    ])
+    assert.deepEqual(
+      sorted(calls),
+      sorted([
+        { codes: ['EUR'], dates: [day('2024-01-01'), day('2024-01-02')] },
+        { codes: ['EUR'], dates: [day('2024-01-01')] },
+        { codes: ['EUR'], dates: [day('2024-01-02')] },
+        { codes: ['GBP'], dates: [day('2024-01-02')] }
+      ])
+    )
     assert.deepEqual(out.get(day('2024-01-01')), { EUR: 1 })
-    assert.deepEqual(out.get(day('2024-01-02')), { GBP: 1 })
+    assert.deepEqual(out.get(day('2024-01-02')), { EUR: 1, GBP: 1 })
   })
 
   it('should fail when a single date fails', async () => {
