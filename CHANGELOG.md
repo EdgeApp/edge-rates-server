@@ -2,9 +2,15 @@
 
 ## Unreleased
 
+- added: Fall back to openexchangerates for current fiat rates that currencyconverter does not return, when `providers.openExchangeRates.apiKey` is set
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
+- changed: Ask currencyconverter for each currency's past dates in ranged requests of one currency pair each instead of one request per date, asking again for each date a range request failed on or left out
+- changed: Timestamp the pm2 logs
+- fixed: Keep the currencyconverter rates that did arrive when one of its requests fails, rather than discarding every rate it fetched for that lookup
+- fixed: Check only bitcoin in the heartbeat, so a fiat provider outage cannot fail every instance's health check and leave the load balancers with no upstream
+- fixed: Time out currencyconverter requests after three seconds, so a hung request cannot stall fiat lookups
 - fixed: Fall back to the bundled currency code map when the v2 currency code map has not synced from CouchDB, instead of answering every v2 rate with null and a 200 status
 - fixed: Alert on Slack when the v2 currency code map has never synced, while keeping the heartbeat healthy so a CouchDB outage does not pull every instance from the load balancer
 - fixed: Retry synced documents that fail their initial load on a five second to five minute backoff, rather than waiting for the 30 minute refresh interval
