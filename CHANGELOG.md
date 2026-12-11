@@ -6,8 +6,9 @@
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
-- changed: Ask currencyconverter for each currency's past dates in ranged requests of one currency pair each instead of one request per date, falling back to one request per date when a range request fails or comes back short
+- changed: Ask currencyconverter for each currency's past dates in ranged requests of one currency pair each instead of one request per date, asking again for each date a range request failed on or left out
 - changed: Timestamp the pm2 logs
+- fixed: Keep the currencyconverter rates that did arrive when one of its requests fails, rather than discarding every rate it fetched for that lookup
 - fixed: Check only bitcoin in the heartbeat, so a fiat provider outage cannot fail every instance's health check and leave the load balancers with no upstream
 - fixed: Time out currencyconverter requests after three seconds, so a hung request cannot stall fiat lookups
 - fixed: Upgrade to edge-server-tools v0.2.25, so a synced document whose first sync fails, such as while CouchDB restarts, loads on a later retry instead of repeating the first error until the process restarts
