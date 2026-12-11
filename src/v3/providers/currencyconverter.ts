@@ -64,7 +64,8 @@ const fetchCurrentRates = async (
 /**
  * Fetch past rates for a run of days in one request. currencyconverter answers
  * a `date` to `endDate` range with every day in it, keyed by `YYYY-MM-DD`.
- * Returns the rates for the requested days only, keyed like `dates`.
+ * Returns the rates for the requested days only, keyed like `dates`; a day or
+ * code the response left out is simply absent.
  */
 const fetchHistoricalRates = async (
   targetFiat: string,
@@ -85,13 +86,6 @@ const fetchHistoricalRates = async (
     const rates: NumberMap = {}
     for (const [key, byDay] of Object.entries(quotes)) {
       const rate = byDay[days[i]]
-      if (rate == null && first !== last) {
-        // A range that comes back short, as a plan cap on its length might
-        // cut it, is treated as failed so the caller asks for each day alone:
-        throw new Error(
-          `currencyconverter range ${first} to ${last} has no ${key} rate for ${days[i]}`
-        )
-      }
       if (rate != null) rates[key.replace(`_${targetFiat}`, '')] = rate
     }
     out.set(date, rates)
@@ -106,8 +100,11 @@ type FetchHistoricalRates = typeof fetchHistoricalRates
  * own ranged requests over the dates it was asked for, so every request holds
  * one currency pair, the fewest any plan's per-request pair cap allows.
  *
- * The range endpoint is experimental, so a range request that fails falls back
- * to one request per date for that code.
+ * The range endpoint is experimental, so any date a range request did not
+ * answer, because it failed or because its response left that date or the
+ * whole code out, is asked for again on its own. A request that still fails is
+ * logged and its dates are left out, so later providers can try them; it never
+ * discards rates other requests already returned.
  */
 export const fetchPastRates = async (
   targetFiat: string,
@@ -129,21 +126,38 @@ export const fetchPastRates = async (
       out.set(date, { ...out.get(date), ...rates })
     })
   }
+  const hasRate = (code: string, date: string): boolean =>
+    out.get(date)?.[code] != null
 
   const fetchRun = async (code: string, dates: string[]): Promise<void> => {
     try {
       addResults(await fetchRates(targetFiat, [code], dates))
     } catch (error: unknown) {
-      if (dates.length === 1) throw error
       console.error(
-        `currencyconverter range request for ${code} failed, asking for its ${dates.length} dates one at a time`,
+        `currencyconverter request for ${code} on ${dates.length} dates failed`,
         error
       )
-      const perDate = await Promise.all(
-        dates.map(async date => await fetchRates(targetFiat, [code], [date]))
-      )
-      perDate.forEach(addResults)
     }
+    // A single date has nothing left to retry on its own:
+    if (dates.length === 1) return
+
+    const missing = dates.filter(date => !hasRate(code, date))
+    if (missing.length === 0) return
+    console.error(
+      `currencyconverter range for ${code} left out ${missing.length} of ${dates.length} dates, asking for each alone`
+    )
+    const settled = await Promise.allSettled(
+      missing.map(async date => await fetchRates(targetFiat, [code], [date]))
+    )
+    settled.forEach((result, i) => {
+      if (result.status === 'fulfilled') addResults(result.value)
+      else {
+        console.error(
+          `currencyconverter request for ${code} on ${missing[i]} failed`,
+          result.reason
+        )
+      }
+    })
   }
 
   const runs: Array<Promise<void>> = []
@@ -195,10 +209,19 @@ export const currencyconverter: RateProvider = {
     const pastCodesByDate = new Map<string, string[]>()
     rateBuckets.forEach((ids, date) => {
       if (isCurrentFiat(new Date(date), rightNow)) {
+        // Log a failure here rather than rejecting, so it does not discard the
+        // past rates fetched alongside it:
         promises.push(
-          fetchCurrentRates(targetFiat, Array.from(ids)).then(results => {
-            allResults.set(date, results)
-          })
+          fetchCurrentRates(targetFiat, Array.from(ids))
+            .then(results => {
+              allResults.set(date, results)
+            })
+            .catch((error: unknown) => {
+              console.error(
+                'Error getting current rates from currencyconverter',
+                error
+              )
+            })
         )
       } else {
         pastCodesByDate.set(date, Array.from(ids))
