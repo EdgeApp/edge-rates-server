@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- added: Fall back to openexchangerates for current fiat rates that currencyconverter does not return, when `providers.openExchangeRates.apiKey` is set
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
