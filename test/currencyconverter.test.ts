@@ -75,32 +75,93 @@ describe('currencyconverter fetchPastRates', () => {
 
   const codesByDate = new Map([
     [day('2024-01-01'), ['EUR']],
-    [day('2024-01-02'), ['GBP']]
+    [day('2024-01-02'), ['EUR', 'GBP']]
   ])
 
-  it('should ask for a run of dates in one request', async () => {
+  // Calls finish in no set order, so compare them sorted:
+  const sorted = (calls: Call[]): Call[] =>
+    [...calls].sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b))
+    )
+
+  it('should ask for each code over its dates, one pair per request', async () => {
     const { calls, fetchRates } = makeFetch(true)
     const out = await fetchPastRates('USD', codesByDate, fetchRates)
 
-    assert.deepEqual(calls, [
-      { codes: ['EUR', 'GBP'], dates: [day('2024-01-01'), day('2024-01-02')] }
-    ])
-    assert.deepEqual(Array.from(out.keys()), [
-      day('2024-01-01'),
-      day('2024-01-02')
-    ])
+    assert.deepEqual(
+      sorted(calls),
+      sorted([
+        { codes: ['EUR'], dates: [day('2024-01-01'), day('2024-01-02')] },
+        { codes: ['GBP'], dates: [day('2024-01-02')] }
+      ])
+    )
+    assert.deepEqual(out.get(day('2024-01-01')), { EUR: 1 })
+    assert.deepEqual(out.get(day('2024-01-02')), { EUR: 1, GBP: 1 })
   })
 
-  it('should ask for each date alone when the range request fails', async () => {
+  // A hundred codes on two dates, so every range that fails adds two retries:
+  const manyCodes = Array.from({ length: 100 }, (_, i) => `C${i}`)
+  const manyByDate = new Map([
+    [d1, manyCodes],
+    [d2, manyCodes]
+  ])
+
+  it('should open at most 20 requests at once, retries included', async () => {
+    let open = 0
+    let mostOpen = 0
+    let count = 0
+    const out = await fetchPastRates(
+      'USD',
+      manyByDate,
+      async (targetFiat, codes, dates) => {
+        count++
+        mostOpen = Math.max(mostOpen, ++open)
+        await new Promise(resolve => setImmediate(resolve))
+        open--
+        if (dates.length > 1) throw new Error('range refused')
+        return answerAll(codes, dates)
+      }
+    )
+
+    assert.equal(mostOpen, 20)
+    assert.equal(count, 300)
+    assert.lengthOf(Object.keys(out.get(d1) ?? {}), 100)
+    assert.lengthOf(Object.keys(out.get(d2) ?? {}), 100)
+  })
+
+  it('should stop sending queued requests after five seconds', async () => {
+    let time = 0
+    let count = 0
+    await fetchPastRates(
+      'USD',
+      manyByDate,
+      async () => {
+        count++
+        await new Promise(resolve => setImmediate(resolve))
+        time = 5000
+        throw new Error('timed out')
+      },
+      () => time
+    )
+
+    assert.equal(count, 20)
+  })
+
+  it('should ask for each date alone when a range request fails', async () => {
     const { calls, fetchRates } = makeFetch(false)
     const out = await fetchPastRates('USD', codesByDate, fetchRates)
 
-    assert.deepEqual(calls.slice(1), [
-      { codes: ['EUR'], dates: [day('2024-01-01')] },
-      { codes: ['GBP'], dates: [day('2024-01-02')] }
-    ])
+    assert.deepEqual(
+      sorted(calls),
+      sorted([
+        { codes: ['EUR'], dates: [day('2024-01-01'), day('2024-01-02')] },
+        { codes: ['EUR'], dates: [day('2024-01-01')] },
+        { codes: ['EUR'], dates: [day('2024-01-02')] },
+        { codes: ['GBP'], dates: [day('2024-01-02')] }
+      ])
+    )
     assert.deepEqual(out.get(day('2024-01-01')), { EUR: 1 })
-    assert.deepEqual(out.get(day('2024-01-02')), { GBP: 1 })
+    assert.deepEqual(out.get(day('2024-01-02')), { EUR: 1, GBP: 1 })
   })
 
   it('should fail when a single date fails', async () => {
