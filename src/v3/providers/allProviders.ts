@@ -8,6 +8,7 @@ import { couch } from './couch'
 import { currencyconverter } from './currencyconverter'
 import { edgerates } from './edgerates/edgerates'
 import { midgard } from './midgard'
+import { openexchangerates } from './openexchangerates'
 import { redis } from './redis'
 import { wazirx } from './wazirx'
 
@@ -22,6 +23,7 @@ const looselyOrderedProviders: RateProvider[] = [
   coingecko,
   constantRates,
   currencyconverter,
+  openexchangerates,
   couch,
   redis
 ]
