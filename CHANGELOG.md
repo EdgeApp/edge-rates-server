@@ -5,6 +5,7 @@
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
+- fixed: Time out currencyconverter requests after three seconds, so a hung request cannot stall fiat lookups
 - fixed: Upgrade to edge-server-tools v0.2.25, so a synced document whose first sync fails, such as while CouchDB restarts, loads on a later retry instead of repeating the first error until the process restarts
 - fixed: Fall back to the bundled currency code map when the v2 currency code map has not synced from CouchDB, instead of answering every v2 rate with null and a 200 status
 - fixed: Alert on Slack when the v2 currency code map has never synced, while keeping the heartbeat healthy so a CouchDB outage does not pull every instance from the load balancer
