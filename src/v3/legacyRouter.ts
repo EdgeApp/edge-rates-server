@@ -21,13 +21,28 @@ export const ratesV2 = async (
 ): Promise<HttpResponse> => {
   try {
     const currencyCodeMap = getV2CurrencyCodeMap()
+    const rawData =
+      config.fixedRates != null && Array.isArray(request.req.body?.data)
+        ? (request.req.body.data as Array<{ date?: string }>)
+        : undefined
     const requestedRates = asExchangeRatesReq(request.req.body)
-    const converted = convertV2(requestedRates.data, currencyCodeMap)
+    const nowIso = new Date().toISOString()
+    const v2Requests =
+      rawData != null
+        ? requestedRates.data.map((rate, i) => {
+            const rawDate = rawData[i]?.date
+            return {
+              currency_pair: rate.currency_pair,
+              date: rawDate != null ? new Date(rawDate).toISOString() : nowIso
+            }
+          })
+        : requestedRates.data
+    const converted = convertV2(v2Requests, currencyCodeMap)
     const v3request =
       config.fixedRates != null
         ? withoutUnknownV2Codes(
             converted,
-            requestedRates.data.map(rate => rate.currency_pair),
+            v2Requests.map(rate => rate.currency_pair),
             currencyCodeMap
           )
         : converted
@@ -42,10 +57,11 @@ export const ratesV2 = async (
     const v3response = await ratesV3(v3HttpRequest)
 
     const v3Body = asGetRatesParams(JSON.parse(v3response.body as string))
-    const v2response = convertV3ToV2(
-      requestedRates.data,
-      v3Body,
-      currencyCodeMap
+    const v2response = convertV3ToV2(v2Requests, v3Body, currencyCodeMap).map(
+      (rate, i) => ({
+        ...rate,
+        date: requestedRates.data[i].date
+      })
     )
     if (singleRate === true) {
       return {
@@ -72,10 +88,7 @@ export const rateV2 = async (
 ): Promise<HttpResponse> => {
   try {
     const { currency_pair, date } = request.req.query
-    const requestedRates = asExchangeRatesReq({
-      data: [{ currency_pair, date }]
-    })
-    request.req.body = requestedRates
+    request.req.body = { data: [{ currency_pair, date }] }
     return await ratesV2(request, true)
   } catch (e) {
     return {

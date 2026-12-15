@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, it } from 'mocha'
 import type { ExpressRequest } from 'serverlet/express'
 
 import { config, type FixedRates } from '../src/config'
+import type { ReadRateDocs } from '../src/v3/fixedRates'
 import * as getRatesModule from '../src/v3/getRates'
 import { startEngines } from '../src/v3/indexEngines'
 import { ratesV2, rateV2 } from '../src/v3/legacyRouter'
+import * as couchModule from '../src/v3/providers/couch'
 import { ratesV3, routerSyncedDocuments } from '../src/v3/router'
-import type { GetRatesFunc } from '../src/v3/types'
+import type { GetRatesFunc, RateDocument } from '../src/v3/types'
 
 const USDC = 'a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const polygonUsdc = '2791bca1f2de4661ed88a30c99a7a9449aa84174'
@@ -26,6 +28,8 @@ const fixed: FixedRates = {
 const originalFixedRates = config.fixedRates
 const mutableGetRates = getRatesModule as { getRates: GetRatesFunc }
 const realGetRates = mutableGetRates.getRates
+const mutableCouch = couchModule as { readRateDocs: ReadRateDocs }
+const realReadRateDocs = mutableCouch.readRateDocs
 let getRatesCalls = 0
 const throwingGetRates: GetRatesFunc = async () => {
   ++getRatesCalls
@@ -67,6 +71,7 @@ describe('fixed-rates routes', () => {
   afterEach(async () => {
     config.fixedRates = originalFixedRates
     mutableGetRates.getRates = realGetRates
+    mutableCouch.readRateDocs = realReadRateDocs
     await syncCrossChain({})
   })
 
@@ -155,6 +160,74 @@ describe('fixed-rates routes', () => {
     const body = parse(response.body)
     assert.strictEqual(body.currency_pair, 'BTC_iso:EUR')
     assert.strictEqual(body.exchangeRate, '54000')
+  })
+
+  it('answers current v2 requests from config even across a 30s boundary', async () => {
+    const readIds: string[][] = []
+    const storedDoc: RateDocument = {
+      crypto: { bitcoin: { USD: 12345 } },
+      fiat: {}
+    }
+    mutableCouch.readRateDocs = async ids => {
+      readIds.push(ids)
+      const out = new Map<string, RateDocument>()
+      for (const id of ids) out.set(id, storedDoc)
+      return out
+    }
+
+    const RealDate = global.Date
+    let nowMs = RealDate.parse('2026-03-01T12:00:59.999Z')
+    class MockDate extends RealDate {
+      constructor(...args: any[]) {
+        if (args.length === 0) {
+          super(nowMs)
+          nowMs += 2
+        } else {
+          super(...(args as [string | number]))
+        }
+      }
+
+      static now(): number {
+        return nowMs
+      }
+    }
+
+    global.Date = MockDate as DateConstructor
+    try {
+      const batch = await ratesV2(
+        makeRequest({ data: [{ currency_pair: 'BTC_iso:USD' }] })
+      )
+      assert.strictEqual(parse(batch.body).data[0].exchangeRate, '60000')
+
+      nowMs = RealDate.parse('2026-03-01T12:00:29.999Z')
+      const single = await rateV2(
+        makeRequest(undefined, { currency_pair: 'BTC_iso:USD' })
+      )
+      assert.strictEqual(parse(single.body).exchangeRate, '60000')
+
+      // Explicit recent date (< 1 min old) that normalizeDate floors past 1 min:
+      nowMs = RealDate.parse('2026-03-01T12:01:05.000Z')
+      const recent = await rateV2(
+        makeRequest(undefined, {
+          currency_pair: 'BTC_iso:USD',
+          date: '2026-03-01T12:00:25.000Z'
+        })
+      )
+      assert.strictEqual(parse(recent.body).exchangeRate, '60000')
+      assert.deepEqual(readIds, [])
+
+      // Explicit historical date (> 1 min old) still reads stored history:
+      const historical = await rateV2(
+        makeRequest(undefined, {
+          currency_pair: 'BTC_iso:USD',
+          date: '2026-01-01T00:00:00.000Z'
+        })
+      )
+      assert.strictEqual(parse(historical.body).exchangeRate, '12345')
+      assert.deepEqual(readIds, [['2026-01-01T00:00:00.000Z']])
+    } finally {
+      global.Date = RealDate
+    }
   })
 
   it('answers a malformed v2 pair with an error, as today', async () => {
