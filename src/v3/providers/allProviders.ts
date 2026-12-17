@@ -16,11 +16,11 @@ import { wazirx } from './wazirx'
 const looselyOrderedProviders: RateProvider[] = [
   edgerates,
   // coinmonitor, // down?
-  coinstore,
   midgard,
   wazirx,
   coinmarketcap,
   coingecko,
+  coinstore, // LLD only, and its last trade can be days old
   constantRates,
   currencyconverter,
   openexchangerates,
