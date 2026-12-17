@@ -1,6 +1,7 @@
 import type { HttpResponse } from 'serverlet'
 import type { ExpressRequest } from 'serverlet/express'
 
+import { config } from '../config'
 import { asExchangeRatesReq, getRedisMarkets } from '../exchangeRateRouter'
 import {
   asCoinrankAssetReq,
@@ -9,6 +10,7 @@ import {
   type CoinrankReq
 } from '../types'
 import { hgetallAsync } from '../utils/dbUtils'
+import { withoutUnknownV2Codes } from './fixedRates'
 import { getV2CurrencyCodeMap, ratesV3 } from './router'
 import { asGetRatesParams } from './types'
 import { convertV2, convertV3ToV2 } from './v2converter'
@@ -20,7 +22,15 @@ export const ratesV2 = async (
   try {
     const currencyCodeMap = getV2CurrencyCodeMap()
     const requestedRates = asExchangeRatesReq(request.req.body)
-    const v3request = convertV2(requestedRates.data, currencyCodeMap)
+    const converted = convertV2(requestedRates.data, currencyCodeMap)
+    const v3request =
+      config.fixedRates != null
+        ? withoutUnknownV2Codes(
+            converted,
+            requestedRates.data.map(rate => rate.currency_pair),
+            currencyCodeMap
+          )
+        : converted
 
     const v3HttpRequest = {
       ...request,
