@@ -109,7 +109,7 @@ const asCoinMarketCapHistoricalQuotes = asObject({
           timestamp: asString,
           quote: asObject(
             asObject({
-              price: asNumber
+              price: asEither(asNumber, asNull)
             })
           )
         })
@@ -234,8 +234,32 @@ const tokenMapping: RateEngine = async () => {
   )
 }
 
-const getCurrentRates = async (ids: Set<string>): Promise<NumberMap> => {
+/**
+ * Keeps only real prices, so the next provider is asked for the rest.
+ * Coinmarketcap answers inactive and untracked assets with a null price.
+ */
+export const parseCurrentRates = (json: unknown): NumberMap => {
   const out: NumberMap = {}
+  const { data } = asCoinMarketCapCurrentQuotes(json)
+  for (const [id, value] of Object.entries(data)) {
+    const { price } = value.quote.USD
+    if (price != null && price > 0) out[id] = price
+  }
+  return out
+}
+
+/** Inactive and untracked assets have no historical quotes at all. */
+export const parseHistoricalRates = (json: unknown): NumberMap => {
+  const out: NumberMap = {}
+  const { data } = asCoinMarketCapHistoricalQuotes(json)
+  for (const [id, value] of Object.entries(data)) {
+    const price = value.quotes[0]?.quote.USD.price
+    if (price != null && price > 0) out[id] = price
+  }
+  return out
+}
+
+const getCurrentRates = async (ids: Set<string>): Promise<NumberMap> => {
   try {
     const json = await fetchCoinmarketcap(
       `${
@@ -244,29 +268,23 @@ const getCurrentRates = async (ids: Set<string>): Promise<NumberMap> => {
         ','
       )}&skip_invalid=true&convert=USD`
     )
-    const data = asCoinMarketCapCurrentQuotes(json)
-    for (const [key, value] of Object.entries(data.data)) {
-      if (value.quote.USD.price != null) {
-        out[key] = value.quote.USD.price
-      }
-    }
+    return parseCurrentRates(json)
   } catch (e) {
     console.error('coinmarketcap current query error:', e)
+    return {}
   }
-  return out
 }
+
 const getHistoricalRates = async (
   ids: Set<string>,
   date: string,
   rightNow: Date
 ): Promise<NumberMap> => {
-  const out: NumberMap = {}
-
   const { maxHistoricalMonths } = config.providers.coinMarketCapHistorical
   const oldestAllowed = new Date(Date.now())
   oldestAllowed.setMonth(oldestAllowed.getMonth() - maxHistoricalMonths)
   if (new Date(date) < oldestAllowed) {
-    return out
+    return {}
   }
 
   const days = daysBetween(new Date(date), rightNow)
@@ -291,15 +309,11 @@ const getHistoricalRates = async (
       )}&time_start=${date}&count=1&interval=${interval}&skip_invalid=true&convert=USD`
     )
 
-    const data = asCoinMarketCapHistoricalQuotes(json)
-    for (const [key, value] of Object.entries(data.data)) {
-      if (value.quotes.length === 0) continue
-      out[key] = value.quotes[0].quote.USD.price
-    }
+    return parseHistoricalRates(json)
   } catch (e) {
     console.error('coinmarketcap historical query error:', e)
+    return {}
   }
-  return out
 }
 
 export const coinmarketcap: RateProvider = {
