@@ -7,7 +7,7 @@ import { coingeckoAssetsInternal } from '../../../providers/coingecko'
 import type { AssetMap } from '../../../rates'
 import { hsetAsync } from '../../../utils/dbUtils'
 import { dateOnly, snooze } from '../../../utils/utils'
-import { TOKEN_TYPES_KEY } from '../../constants'
+import { THIRTY_DAYS, TOKEN_TYPES_KEY } from '../../constants'
 import { makeSyncedDocumentOptions } from '../../syncedDocHelpers'
 import {
   asCrossChainDoc,
@@ -78,7 +78,8 @@ const asCoingeckoAssetResponse = asArray(
 
 const asGeckoBulkUsdResponse = asObject(
   asObject({
-    usd: asMaybe(asNumber)
+    usd: asMaybe(asNumber),
+    last_updated_at: asMaybe(asNumber) // Unix seconds
   })
 )
 
@@ -246,24 +247,40 @@ const tokenMapping: RateEngine = async () => {
   )
 }
 
-const getCurrentRates = async (ids: Set<string>): Promise<NumberMap> => {
+/**
+ * Keeps only live prices, so the next provider is asked for the rest.
+ * Coingecko answers a preview listing with an empty object, a coin whose price
+ * rounds to nothing with zero, and a delisted coin with its last known price.
+ */
+export const parseCurrentRates = (json: unknown, rightNow: Date): NumberMap => {
   const out: NumberMap = {}
+  const oldestAllowed = (rightNow.getTime() - THIRTY_DAYS) / 1000
+  for (const [id, value] of Object.entries(asGeckoBulkUsdResponse(json))) {
+    const { usd, last_updated_at: lastUpdated } = value
+    if (usd == null || usd <= 0) continue
+    if (lastUpdated != null && lastUpdated < oldestAllowed) continue
+    out[id] = usd
+  }
+  return out
+}
+
+const getCurrentRates = async (
+  ids: Set<string>,
+  rightNow: Date
+): Promise<NumberMap> => {
   try {
     const json = await fetchCoingecko(
       `${
         config.providers.coingeckopro.uri
-      }/api/v3/simple/price?ids=${Array.from(ids).join(',')}&vs_currencies=usd`
+      }/api/v3/simple/price?ids=${Array.from(ids).join(
+        ','
+      )}&vs_currencies=usd&include_last_updated_at=true`
     )
-    const data = asGeckoBulkUsdResponse(json)
-    for (const [key, value] of Object.entries(data)) {
-      if (value.usd != null) {
-        out[key] = value.usd
-      }
-    }
+    return parseCurrentRates(json, rightNow)
   } catch (e) {
     console.error('coingecko current query error:', e)
+    return {}
   }
-  return out
 }
 
 const toCoinGeckoDate = (date: string): string => {
@@ -286,8 +303,9 @@ const getHistoricalRates = async (
       )
         .then(json => {
           const data = asMaybe(asCoingeckoHistoricalUsdResponse)(json)
-          if (data != null) {
-            out[id] = data.market_data.current_price.usd
+          const price = data?.market_data.current_price.usd
+          if (price != null && price > 0) {
+            out[id] = price
           }
         })
         .catch(e => {
@@ -344,7 +362,7 @@ export const coingecko: RateProvider = {
     rateBuckets.forEach((ids, date) => {
       if (isCurrent(new Date(date), rightNow)) {
         promises.push(
-          getCurrentRates(ids).then(results => {
+          getCurrentRates(ids, rightNow).then(results => {
             allResults.set(date, results)
           })
         )
