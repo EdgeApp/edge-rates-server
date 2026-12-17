@@ -2,9 +2,18 @@
 
 ## Unreleased
 
+- added: Fall back to openexchangerates for current fiat rates that currencyconverter does not return, when `providers.openExchangeRates.apiKey` is set
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
+- changed: Ask Coinstore for the LLD price only after coinmarketcap and coingecko, since its last trade can be days old
+- changed: Ask currencyconverter for each currency's past dates in ranged requests of one currency pair each instead of one request per date, asking again for each date a range request failed on or left out
+- changed: Timestamp the pm2 logs
+- fixed: Ignore zero prices from coingecko and coinmarketcap, and coingecko prices more than 30 days old, so the next provider is asked instead
+- fixed: Read the LLD price from Coinstore's latest LLD trade, since Coinstore removed the single-symbol price URL
+- fixed: Keep the currencyconverter rates that did arrive when one of its requests fails, rather than discarding every rate it fetched for that lookup
+- fixed: Check only bitcoin in the heartbeat, so a fiat provider outage cannot fail every instance's health check and leave the load balancers with no upstream
+- fixed: Time out currencyconverter requests after three seconds, so a hung request cannot stall fiat lookups
 - fixed: Upgrade to edge-server-tools v0.2.25, so a synced document whose first sync fails, such as while CouchDB restarts, loads on a later retry instead of repeating the first error until the process restarts
 - fixed: Fall back to the bundled currency code map when the v2 currency code map has not synced from CouchDB, instead of answering every v2 rate with null and a 200 status
 - fixed: Alert on Slack when the v2 currency code map has never synced, while keeping the heartbeat healthy so a CouchDB outage does not pull every instance from the load balancer
