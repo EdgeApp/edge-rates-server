@@ -6,8 +6,10 @@
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support
+- changed: Ask Coinstore for the LLD price only after coinmarketcap and coingecko, since its last trade can be days old
 - changed: Ask currencyconverter for each currency's past dates in ranged requests of one currency pair each instead of one request per date, asking again for each date a range request failed on or left out
 - changed: Timestamp the pm2 logs
+- fixed: Read the LLD price from Coinstore's latest LLD trade, since Coinstore removed the single-symbol price URL
 - fixed: Keep the currencyconverter rates that did arrive when one of its requests fails, rather than discarding every rate it fetched for that lookup
 - fixed: Check only bitcoin in the heartbeat, so a fiat provider outage cannot fail every instance's health check and leave the load balancers with no upstream
 - fixed: Time out currencyconverter requests after three seconds, so a hung request cannot stall fiat lookups
