@@ -1,7 +1,7 @@
 import { assert } from 'chai'
 import { describe, it } from 'mocha'
 
-import type { FixedRates } from '../src/config'
+import { asConfig, asFixedRates, type FixedRates } from '../src/config'
 import type * as FixedRatesModule from '../src/v3/fixedRates'
 import type { GetRatesParams, RateDocument } from '../src/v3/types'
 
@@ -201,6 +201,23 @@ describe('checkFixedRates', () => {
     )
   })
 
+  it('refuses tokenId on a fiat override', () => {
+    refuses(
+      {
+        default: 1,
+        overrides: [{ rate: 1, fiatCurrency: 'iso:EUR', tokenId: null }]
+      },
+      /fixedRates\.overrides\[0\]\.tokenId belongs on a crypto override only/
+    )
+    refuses(
+      {
+        default: 1,
+        overrides: [{ rate: 1, fiatCurrency: 'iso:EUR', tokenId: USDC }]
+      },
+      /fixedRates\.overrides\[0\]\.tokenId/
+    )
+  })
+
   it('accepts tokenId absent, null or a string', () => {
     checkFixedRates({
       default: 1,
@@ -210,6 +227,63 @@ describe('checkFixedRates', () => {
         { rate: 1, pluginId: 'ethereum', tokenId: USDC }
       ]
     })
+  })
+})
+
+describe('asFixedRates', () => {
+  it('cleans the example config, defaulting overrides to none', () => {
+    assert.deepEqual(asFixedRates({ default: 5 }), {
+      default: 5,
+      overrides: []
+    })
+    assert.deepEqual(
+      asFixedRates({
+        default: 10000,
+        overrides: [
+          { rate: 60000, pluginId: 'bitcoin', tokenId: null },
+          { rate: 0.9, fiatCurrency: 'iso:EUR' }
+        ]
+      }).overrides.map(o => o.rate),
+      [60000, 0.9]
+    )
+  })
+
+  it('refuses an unknown key in an override, naming it and the override', () => {
+    // A misspelled tokenId would otherwise make a token override a native one:
+    assert.throws(
+      () =>
+        asFixedRates({
+          default: 1,
+          overrides: [
+            { rate: 1, fiatCurrency: 'iso:EUR' },
+            { rate: 1, pluginId: 'ethereum', tokenID: USDC }
+          ]
+        }),
+      /Unknown key "tokenID" at \.overrides\[1\]/
+    )
+  })
+
+  it('refuses an unknown top-level key, naming it', () => {
+    // A misspelled overrides would otherwise drop every override:
+    assert.throws(
+      () =>
+        asFixedRates({
+          default: 1,
+          override: [{ rate: 1, pluginId: 'bitcoin' }]
+        }),
+      /Unknown key "override"/
+    )
+  })
+
+  it('names the fixedRates field through the server config', () => {
+    assert.throws(
+      () =>
+        asConfig({
+          fixedRates: { default: 1, overrides: [{ rate: 1, fiat: 'iso:EUR' }] }
+        }),
+      /Unknown key "fiat" at \.fixedRates\.overrides\[0\]/
+    )
+    assert.strictEqual(asConfig({}).fixedRates, undefined)
   })
 })
 

@@ -63,6 +63,9 @@ export const checkFixedRates = (fixedRates: FixedRates): void => {
     }
 
     if (fiatCurrency != null) {
+      if (tokenId !== undefined) {
+        throw new Error(`${field}.tokenId belongs on a crypto override only`)
+      }
       if (!/^iso:[A-Z]{3}$/.test(fiatCurrency)) {
         throw new Error(
           `${field}.fiatCurrency must be iso: plus three capital letters, not ${fiatCurrency}`

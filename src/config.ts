@@ -8,7 +8,8 @@ import {
   asObject,
   asOptional,
   asString,
-  type Cleaner
+  type Cleaner,
+  type ObjectCleaner
 } from 'cleaners'
 
 // Customization:
@@ -77,18 +78,41 @@ const providerDefaults = {
 // Fixed rates:
 
 /**
+ * Wraps an object cleaner so it refuses any key its shape does not declare,
+ * naming the key, where `asObject` alone would drop it. A misspelled key in
+ * the fixed-rates config then refuses startup instead of changing what the
+ * config means.
+ */
+const asExactObject = <T extends object>(
+  cleaner: ObjectCleaner<T>
+): Cleaner<T> => {
+  const known = new Set(Object.keys(cleaner.shape))
+  return raw => {
+    const clean = cleaner(raw)
+    for (const key of Object.keys(raw)) {
+      if (!known.has(key)) {
+        throw new TypeError(`Unknown key ${JSON.stringify(key)}`)
+      }
+    }
+    return clean
+  }
+}
+
+/**
  * One fixed-rates override. A crypto override names `pluginId` (and
  * `tokenId`) and gives USD per one unit of that asset. A fiat override names
  * `fiatCurrency` and gives units of that fiat per one USD. Both kinds share one
  * shape here so `checkFixedRates` can name an override that has both keys, or
  * neither, rather than the cleaner silently dropping one of them.
  */
-const asFixedRateOverride = asObject({
-  rate: asNumber,
-  pluginId: asOptional(asString),
-  tokenId: asOptional(asEither(asString, asNull)),
-  fiatCurrency: asOptional(asString)
-})
+const asFixedRateOverride = asExactObject(
+  asObject({
+    rate: asNumber,
+    pluginId: asOptional(asString),
+    tokenId: asOptional(asEither(asString, asNull)),
+    fiatCurrency: asOptional(asString)
+  })
+)
 
 export interface FixedRateOverride {
   rate: number
@@ -103,10 +127,12 @@ export interface FixedRates {
   overrides: FixedRateOverride[]
 }
 
-export const asFixedRates: Cleaner<FixedRates> = asObject({
-  default: asNumber,
-  overrides: asOptional(asArray(asFixedRateOverride), [])
-})
+export const asFixedRates: Cleaner<FixedRates> = asExactObject(
+  asObject({
+    default: asNumber,
+    overrides: asOptional(asArray(asFixedRateOverride), [])
+  })
+)
 
 // Config:
 
