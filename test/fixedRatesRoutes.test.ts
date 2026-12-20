@@ -4,7 +4,7 @@ import type { ExpressRequest } from 'serverlet/express'
 
 import { config, type FixedRates } from '../src/config'
 import * as getRatesModule from '../src/v3/getRates'
-import { startEngines } from '../src/v3/indexEngines'
+import { idleForFixedRates } from '../src/v3/indexEngines'
 import { ratesV2, rateV2 } from '../src/v3/legacyRouter'
 import { ratesV3, routerSyncedDocuments } from '../src/v3/router'
 import type { GetRatesFunc } from '../src/v3/types'
@@ -227,23 +227,27 @@ describe('fixed-rates routes', () => {
   })
 })
 
-describe('startEngines', () => {
-  afterEach(() => {
-    config.fixedRates = originalFixedRates
-  })
-
-  it('starts no engine loop when fixedRates is set', () => {
-    config.fixedRates = fixed
+describe('idleForFixedRates', () => {
+  it('runs no engine and stays up, idle', () => {
     const logs: unknown[] = []
     const realLog = console.log
     console.log = (...args: unknown[]) => {
       logs.push(args.join(' '))
     }
+    let timer: NodeJS.Timeout | undefined
     try {
-      assert.strictEqual(startEngines(), 0)
+      timer = idleForFixedRates(fixed)
     } finally {
       console.log = realLog
+      if (timer != null) clearInterval(timer)
     }
+    assert.isDefined(timer)
     assert.deepEqual(logs, ['fixed rates: no engines run'])
+  })
+
+  it('refuses an invalid config before idling', () => {
+    assert.throws(() => {
+      idleForFixedRates({ default: 0, overrides: [] })
+    }, /fixedRates\.default/)
   })
 })

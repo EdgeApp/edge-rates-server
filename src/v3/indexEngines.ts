@@ -1,4 +1,4 @@
-import { config } from '../config'
+import { config, type FixedRates } from '../config'
 import { snooze } from '../utils/utils'
 import { ONE_HOUR } from './constants'
 import { checkFixedRates } from './fixedRates'
@@ -40,23 +40,12 @@ const createEngineLoop = async (
   }
 }
 
-/**
- * Starts every provider's engine loops and returns how many it started.
- * In fixed-rates mode no provider runs, so it starts none.
- */
-export const startEngines = (): number => {
-  if (config.fixedRates != null) {
-    console.log('fixed rates: no engines run')
-    return 0
-  }
-
-  let started = 0
+const startEngines = (): void => {
   const providers = [...memoryProviders, ...dbProviders, ...apiProviders]
   for (const provider of providers) {
     if (provider.engines == null) continue
 
     for (const engine of provider.engines) {
-      ++started
       createEngineLoop(
         provider.providerId,
         engine.engine,
@@ -69,23 +58,30 @@ export const startEngines = (): number => {
       })
     }
   }
-  return started
+}
+
+/**
+ * The fixed-rates engines entry: checks the config, runs no engine, and
+ * stays up, idle. A process manager restarts an entry that exits, so exiting
+ * would show as a crash loop (pm2.json restarts it on any exit). Returns the
+ * idle timer.
+ */
+export const idleForFixedRates = (fixedRates: FixedRates): NodeJS.Timeout => {
+  checkFixedRates(fixedRates)
+  console.log('fixed rates: no engines run')
+  return setInterval(() => {}, ONE_HOUR)
 }
 
 async function main(): Promise<void> {
   if (config.fixedRates != null) {
-    checkFixedRates(config.fixedRates)
-    startEngines()
-    // Stay up and idle: a process manager restarts an entry that exits, so
-    // exiting would show as a crash loop (pm2.json restarts it on any exit):
-    setInterval(() => {}, ONE_HOUR)
+    idleForFixedRates(config.fixedRates)
     return
   }
   await bootstrapV3SyncedDocs()
   startEngines()
 }
 
-// Tests import `startEngines` without starting the engines:
+// Tests import `idleForFixedRates` without starting the engines:
 if (require.main === module) {
   main().catch((error: unknown) => {
     console.error(error)
