@@ -54,58 +54,85 @@ export const checkFixedRates = (fixedRates: FixedRates): void => {
     }
 
     const { pluginId, tokenId, fiatCurrency } = override
-    if (pluginId != null && fiatCurrency != null) {
-      throw new Error(`${field} names both pluginId and fiatCurrency`)
-    }
-    if (pluginId == null && fiatCurrency == null) {
-      throw new Error(`${field} names neither pluginId nor fiatCurrency`)
-    }
-
-    if (fiatCurrency != null) {
-      if (tokenId !== undefined) {
-        throw new Error(`${field}.tokenId belongs on a crypto override only`)
+    if (pluginId != null) {
+      if (fiatCurrency != null) {
+        throw new Error(`${field} names both pluginId and fiatCurrency`)
       }
-      if (!/^iso:[A-Z]{3}$/.test(fiatCurrency)) {
-        throw new Error(
-          `${field}.fiatCurrency must be iso: plus three capital letters, not ${fiatCurrency}`
-        )
+      if (pluginId === '') {
+        throw new Error(`${field}.pluginId cannot be empty`)
       }
-      if (fiatCurrency === 'iso:USD') {
-        throw new Error(
-          `${field}.fiatCurrency cannot be iso:USD, which is always 1`
-        )
+      const key = toCryptoKey({ pluginId, tokenId })
+      if (cryptoKeys.has(key)) {
+        throw new Error(`${field}.pluginId ${key} is a duplicate`)
       }
-      if (fiatCurrencies.has(fiatCurrency)) {
-        throw new Error(`${field}.fiatCurrency ${fiatCurrency} is a duplicate`)
-      }
-      fiatCurrencies.add(fiatCurrency)
+      cryptoKeys.add(key)
       return
     }
 
-    if (pluginId === '') {
-      throw new Error(`${field}.pluginId cannot be empty`)
+    if (fiatCurrency == null) {
+      throw new Error(`${field} names neither pluginId nor fiatCurrency`)
     }
-    const key = toCryptoKey({ pluginId: pluginId!, tokenId })
-    if (cryptoKeys.has(key)) {
-      throw new Error(`${field}.pluginId ${key} is a duplicate`)
+    if (tokenId !== undefined) {
+      throw new Error(`${field}.tokenId belongs on a crypto override only`)
     }
-    cryptoKeys.add(key)
+    if (!/^iso:[A-Z]{3}$/.test(fiatCurrency)) {
+      throw new Error(
+        `${field}.fiatCurrency must be iso: plus three capital letters, not ${fiatCurrency}`
+      )
+    }
+    if (fiatCurrency === 'iso:USD') {
+      throw new Error(
+        `${field}.fiatCurrency cannot be iso:USD, which is always 1`
+      )
+    }
+    if (fiatCurrencies.has(fiatCurrency)) {
+      throw new Error(`${field}.fiatCurrency ${fiatCurrency} is a duplicate`)
+    }
+    fiatCurrencies.add(fiatCurrency)
   })
+}
+
+interface OverrideMaps {
+  /** USD per unit, by `assetKey` */
+  crypto: Map<string, number>
+  /** Units per USD, by `iso:` fiat currency */
+  fiat: Map<string, number>
+}
+
+/** Keys an asset by its exact pluginId and tokenId (absent is null). */
+const assetKey = (
+  pluginId: string,
+  tokenId: string | null | undefined
+): string => JSON.stringify([pluginId, tokenId ?? null])
+
+/** The overrides of each config, indexed once on first use. */
+const overrideMapsCache = new WeakMap<FixedRates, OverrideMaps>()
+const overrideMapsOf = (fixedRates: FixedRates): OverrideMaps => {
+  let maps = overrideMapsCache.get(fixedRates)
+  if (maps == null) {
+    maps = { crypto: new Map(), fiat: new Map() }
+    for (const {
+      rate,
+      pluginId,
+      tokenId,
+      fiatCurrency
+    } of fixedRates.overrides) {
+      // `checkFixedRates` has refused duplicates:
+      if (pluginId != null) maps.crypto.set(assetKey(pluginId, tokenId), rate)
+      else if (fiatCurrency != null) maps.fiat.set(fiatCurrency, rate)
+    }
+    overrideMapsCache.set(fixedRates, maps)
+  }
+  return maps
 }
 
 /**
  * USD per one unit of the asset: its crypto override, else the default.
  */
-export const usdOf = (fixedRates: FixedRates, asset: EdgeAsset): number => {
-  const tokenId = asset.tokenId ?? null
-  const override = fixedRates.overrides.find(
-    o =>
-      o.pluginId != null &&
-      o.pluginId === asset.pluginId &&
-      (o.tokenId ?? null) === tokenId
-  )
-  return override?.rate ?? fixedRates.default
-}
+export const usdOf = (fixedRates: FixedRates, asset: EdgeAsset): number =>
+  overrideMapsOf(fixedRates).crypto.get(
+    assetKey(asset.pluginId, asset.tokenId)
+  ) ?? fixedRates.default
 
 /**
  * Units of the fiat (a bare code, such as `EUR`) per one USD:
@@ -113,10 +140,7 @@ export const usdOf = (fixedRates: FixedRates, asset: EdgeAsset): number => {
  */
 export const perUsdOf = (fixedRates: FixedRates, fiatCode: string): number => {
   if (fiatCode === 'USD') return 1
-  const override = fixedRates.overrides.find(
-    o => o.fiatCurrency === `iso:${fiatCode}`
-  )
-  return override?.rate ?? 1
+  return overrideMapsOf(fixedRates).fiat.get(`iso:${fiatCode}`) ?? 1
 }
 
 const datedKey = (isoDate: Date, key: string): string =>
