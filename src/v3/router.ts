@@ -8,7 +8,6 @@ import { bundledV2CurrencyCodeMap } from './bundledCurrencyCodeMap'
 import { CRYPTO_LIMIT, FIAT_LIMIT, ONE_MINUTE } from './constants'
 import { fixedRatesV3 } from './fixedRates'
 import { getRates } from './getRates'
-import { readRateDocs } from './providers/couch'
 import { makeSyncedDocumentOptions } from './syncedDocHelpers'
 import {
   asCrossChainMapping,
@@ -247,7 +246,7 @@ export const ratesV3 = async (
     const { fixedRates } = config
     const result =
       fixedRates != null
-        ? await fixedRatesV3(mappedParams, rightNow, fixedRates, readRateDocs)
+        ? await fixedRatesV3(mappedParams, rightNow, fixedRates)
         : mappedParams.targetFiat === 'USD'
         ? await getRates(mappedParams, rightNow)
         : await getNonUsdRates(mappedParams, rightNow)

@@ -1,4 +1,5 @@
 import type { FixedRates } from '../config'
+import { readRateDocs as readCouchRateDocs } from './providers/couch'
 import { defaultFiat } from './providers/edgerates/defaults'
 import type {
   CryptoRateMap,
@@ -159,7 +160,8 @@ export const fixedRatesV3 = async (
   params: GetRatesParams,
   rightNow: Date,
   fixedRates: FixedRates,
-  readRateDocs: ReadRateDocs
+  // Tests pass their own reader:
+  readRateDocs: ReadRateDocs = readCouchRateDocs
 ): Promise<GetRatesParams> => {
   const { targetFiat } = params
 

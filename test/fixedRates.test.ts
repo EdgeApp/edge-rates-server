@@ -43,8 +43,9 @@ const loadIsolated = (): typeof FixedRatesModule => {
   try {
     return require(fixedRatesPath)
   } finally {
+    // The isolated fixed-rates module leaves the cache too, so other test
+    // files load the real one:
     saved.forEach((module, path) => {
-      if (path === fixedRatesPath) return
       if (module == null) require.cache[path] = undefined
       else require.cache[path] = module
     })
@@ -386,6 +387,17 @@ describe('fixedRatesV3', () => {
     )
     assert.deepEqual(rates(eur), [0.9, 0.9])
     assert.deepEqual(reader.ids, [])
+  })
+
+  it('reads stored history through the couch reader by default', async () => {
+    // The isolated couch module throws on use, so reaching it fails here:
+    let error: unknown
+    try {
+      await fixedRatesV3(request('USD', [{ asset: btc }], []), rightNow, fixed)
+    } catch (e: unknown) {
+      error = e
+    }
+    assert.match(String(error), /providers\/couch \(readRateDocs\)/)
   })
 
   describe('historical', () => {
