@@ -95,7 +95,8 @@ Every pair derives from these values:
 - crypto A to crypto B = USD price of A ÷ USD price of B
 
 So the example gives $60,000 and €54,000 per BTC, €9,000 per ETH, and 0.9 EUR per
-USD. `/v3/rates` answers from these, and the v2 routes answer through it.
+USD. `/v3/rates` answers from these, and the v2 rate routes (`/v2/exchangeRate`
+and `/v2/exchangeRates`) answer through it. The coinrank routes do not; see below.
 
 These are the current rates. Historical rates come from the `rates_data`
 database, in the documents the couch provider reads (keyed for crypto by the
@@ -106,7 +107,8 @@ from the date's document falls back to the config on its own. A row may hold onl
 one of the two sections, and a value that is not a positive number is ignored (the
 server logs the row's id for a section or value it cannot read).
 
-In this mode no provider, Redis tier or leaderboard is used, and
+In this mode the rate routes (`/v3/rates`, `/v2/exchangeRate` and
+`/v2/exchangeRates`) use no provider, Redis tier or leaderboard, and
 `yarn startV3Engines` prints `fixed rates: no engines run` and stays up, idle, so a
 process manager such as pm2 shows it running rather than restarting it. A v2 code
 that the server cannot price without fixed rates (a crypto code missing from the v2
@@ -115,6 +117,16 @@ one of the edgerates engine's fiats) still answers `No rate found`; `/v3/rates`
 prices every asset and fiat it is asked for.
 If `rates_data` cannot be read, historical values fall back to the config. The server
 refuses to start on an invalid `fixedRates`, naming the field.
+
+The coinrank routes (`/v2/coinrank`, `/v2/coinrankAsset` and `/v2/coinrankList`)
+are the exception: they ignore `fixedRates` and still read Redis, which the idle
+engines never fill. With an empty Redis, `/v2/coinrank` and `/v2/coinrankAsset`
+answer 400 and `/v2/coinrankList` is empty. A test stack that calls them must seed
+Redis (the `coinrank_USD` markets, and the `coingeckoassets` hash for the list) and
+point `ratesServerAddress` at this server (for example
+`http://127.0.0.1:<httpPort>`, not the default port 8087), because a non-USD
+coinrank request converts the USD markets through `/v2/exchangeRate` at that
+address.
 
 ### Terminate SSL using Caddy
 
