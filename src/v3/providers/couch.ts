@@ -20,6 +20,7 @@ import {
   expandReturnedFiatRates,
   groupCryptoRatesByTime,
   groupFiatRatesByTime,
+  isPositiveNumber,
   reduceRequestedCryptoRates,
   reduceRequestedFiatRates
 } from '../utils'
@@ -35,8 +36,9 @@ const wasRatesDoc = uncleaner(asRatesDoc)
 
 /**
  * Reads one section (`crypto` or `fiat`) of a stored `rates_data` row value
- * by value, so one bad value falls back to the config alone. A missing
- * section is empty. Whatever is left out is logged with the row's id.
+ * by value, so one bad value falls back to the config alone. Only a positive
+ * number is usable. A missing section is empty. Whatever is left out is
+ * logged with the row's id.
  */
 const readRateSection = (
   id: string,
@@ -51,10 +53,10 @@ const readRateSection = (
   }
   for (const [key, value] of Object.entries(raw)) {
     const usd: unknown = (value as { USD?: unknown } | null)?.USD
-    if (typeof usd === 'number') out[key] = { USD: usd }
+    if (isPositiveNumber(usd)) out[key] = { USD: usd }
     else {
       console.warn(
-        `fixed rates: rates_data ${id} ${name}.${key}.USD is not a number`
+        `fixed rates: rates_data ${id} ${name}.${key}.USD is not a positive number`
       )
     }
   }

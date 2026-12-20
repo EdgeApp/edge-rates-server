@@ -15,6 +15,7 @@ import {
   expandReturnedFiatRates,
   isCurrent,
   isCurrentFiat,
+  isPositiveNumber,
   reduceRequestedCryptoRates,
   reduceRequestedFiatRates,
   toCryptoKey
@@ -22,12 +23,10 @@ import {
 
 /**
  * Reads `rates_data` documents by id. A missing, deleted or malformed
- * document is left out of the answer.
+ * document is left out of the answer, and every value it returns is a
+ * positive number (`isPositiveNumber`).
  */
 export type ReadRateDocs = (ids: string[]) => Promise<Map<string, RateDocument>>
-
-const isPositiveNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0
 
 /**
  * Refuses a fixed-rates config that could not answer consistently,
@@ -187,12 +186,12 @@ export const fixedRatesV3 = async (
     docs.forEach((doc, id) => {
       const cryptoBucket: Record<string, number> = {}
       for (const [key, value] of Object.entries(doc.crypto)) {
-        if (isPositiveNumber(value.USD)) cryptoBucket[key] = value.USD
+        cryptoBucket[key] = value.USD
       }
       cryptoBuckets.set(id, cryptoBucket)
       const fiatBucket: Record<string, number> = {}
       for (const [key, value] of Object.entries(doc.fiat)) {
-        if (isPositiveNumber(value.USD)) fiatBucket[key] = value.USD
+        fiatBucket[key] = value.USD
       }
       fiatBuckets.set(id, fiatBucket)
     })

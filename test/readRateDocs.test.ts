@@ -57,8 +57,18 @@ describe('readRateDocs', () => {
                 ok: {
                   _id: 'oneBadValue',
                   _rev: '1-c',
-                  crypto: { bitcoin: { USD: 'lots' }, ethereum: { USD: 3000 } },
-                  fiat: { EUR: null, GBP: { USD: 1.5 } }
+                  crypto: {
+                    bitcoin: { USD: 'lots' },
+                    ethereum: { USD: 3000 },
+                    litecoin: { USD: 0 },
+                    dogecoin: { USD: -1 }
+                  },
+                  fiat: {
+                    EUR: null,
+                    GBP: { USD: 1.5 },
+                    JPY: { USD: NaN },
+                    MXN: { USD: Infinity }
+                  }
                 }
               }
             ]
@@ -98,7 +108,7 @@ describe('readRateDocs', () => {
     mutableTools.bulkGet = realBulkGet
   })
 
-  it('reads rates_data by id, each section and value on its own', async () => {
+  it('reads rates_data by id, each section and value on its own, keeping only positive numbers', async () => {
     const ids = [
       'good',
       'missing',
@@ -136,8 +146,12 @@ describe('readRateDocs', () => {
       badSection: { crypto: {}, fiat: { EUR: { USD: 1.1 } } }
     })
     assert.deepEqual(warnings, [
-      'fixed rates: rates_data oneBadValue crypto.bitcoin.USD is not a number',
-      'fixed rates: rates_data oneBadValue fiat.EUR.USD is not a number',
+      'fixed rates: rates_data oneBadValue crypto.bitcoin.USD is not a positive number',
+      'fixed rates: rates_data oneBadValue crypto.litecoin.USD is not a positive number',
+      'fixed rates: rates_data oneBadValue crypto.dogecoin.USD is not a positive number',
+      'fixed rates: rates_data oneBadValue fiat.EUR.USD is not a positive number',
+      'fixed rates: rates_data oneBadValue fiat.JPY.USD is not a positive number',
+      'fixed rates: rates_data oneBadValue fiat.MXN.USD is not a positive number',
       'fixed rates: rates_data badSection crypto is not an object'
     ])
   })

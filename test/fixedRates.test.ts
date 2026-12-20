@@ -395,10 +395,10 @@ describe('fixedRatesV3', () => {
     const docs: Record<string, RateDocument> = {
       [jan1.toISOString()]: {
         crypto: { bitcoin: { USD: 42000 } },
-        fiat: { EUR: { USD: 1.25 }, GBP: { USD: 1.5 }, JPY: { USD: 0 } }
+        fiat: { EUR: { USD: 1.25 }, GBP: { USD: 1.5 } }
       },
       [jan2.toISOString()]: {
-        crypto: { bitcoin: { USD: 50000 }, ethereum: { USD: -5 } },
+        crypto: { bitcoin: { USD: 50000 } },
         fiat: {}
       }
     }
@@ -432,7 +432,7 @@ describe('fixedRatesV3', () => {
         fixed,
         makeReader(docs).read
       )
-      // A non-positive stored value is ignored:
+      // ETH has no stored value, so it keeps the config's price:
       assert.deepEqual(rates(result), [45000, 9000])
     })
 
@@ -461,7 +461,7 @@ describe('fixedRatesV3', () => {
         makeReader(docs).read
       )
       // EUR is 0.8 per USD and GBP 1 / 1.5 per USD on that date. MXN and JPY
-      // (stored as 0, so ignored) take the config's 1:
+      // (with no stored value) take the config's 1:
       const [gbp, mxn, usd, jpy] = rates(eur)
       assert.closeTo(gbp!, 1.2, 1e-12)
       assert.closeTo(mxn!, 0.8, 1e-12)
