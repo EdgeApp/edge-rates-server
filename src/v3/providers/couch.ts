@@ -1,4 +1,11 @@
-import { asMaybe, asObject, asString, asValue, uncleaner } from 'cleaners'
+import {
+  asMaybe,
+  asObject,
+  asString,
+  asValue,
+  type Cleaner,
+  uncleaner
+} from 'cleaners'
 import {
   asCouchDoc,
   bulkGet,
@@ -34,6 +41,12 @@ export const dbData: nano.DocumentScope<RateDocument> =
 const asRatesDoc = asCouchDoc(asRateDocument)
 const wasRatesDoc = uncleaner(asRatesDoc)
 
+const asPositiveNumber: Cleaner<number> = raw => {
+  if (!isPositiveNumber(raw)) throw new TypeError('Expected a positive number')
+  return raw
+}
+const asStoredRate = asObject({ USD: asPositiveNumber })
+
 /**
  * Reads one section (`crypto` or `fiat`) of a stored `rates_data` row value
  * by value, so one bad value falls back to the config alone. Only a positive
@@ -52,8 +65,8 @@ const readRateSection = (
     return out
   }
   for (const [key, value] of Object.entries(raw)) {
-    const usd: unknown = (value as { USD?: unknown } | null)?.USD
-    if (isPositiveNumber(usd)) out[key] = { USD: usd }
+    const rate = asMaybe(asStoredRate)(value)
+    if (rate != null) out[key] = rate
     else {
       console.warn(
         `fixed rates: rates_data ${id} ${name}.${key}.USD is not a positive number`
