@@ -23,9 +23,10 @@ import {
 } from './utils'
 
 /**
- * Reads `rates_data` documents by id. A missing, deleted or malformed
- * document is left out of the answer, and every value it returns is a
- * positive number (`isPositiveNumber`).
+ * Reads `rates_data` documents by id. A missing or deleted document is left
+ * out of the answer. A malformed one is returned without the sections and
+ * values that cannot be read, so every value is a positive number
+ * (`isPositiveNumber`).
  */
 export type ReadRateDocs = (ids: string[]) => Promise<Map<string, RateDocument>>
 
@@ -94,17 +95,11 @@ export const checkFixedRates = (fixedRates: FixedRates): void => {
 }
 
 interface OverrideMaps {
-  /** USD per unit, by `assetKey` */
+  /** USD per unit, by `toCryptoKey` */
   crypto: Map<string, number>
   /** Units per USD, by `iso:` fiat currency */
   fiat: Map<string, number>
 }
-
-/** Keys an asset by its exact pluginId and tokenId (absent is null). */
-const assetKey = (
-  pluginId: string,
-  tokenId: string | null | undefined
-): string => JSON.stringify([pluginId, tokenId ?? null])
 
 /** The overrides of each config, indexed once on first use. */
 const overrideMapsCache = new WeakMap<FixedRates, OverrideMaps>()
@@ -119,8 +114,9 @@ const overrideMapsOf = (fixedRates: FixedRates): OverrideMaps => {
       fiatCurrency
     } of fixedRates.overrides) {
       // `checkFixedRates` has refused duplicates:
-      if (pluginId != null) maps.crypto.set(assetKey(pluginId, tokenId), rate)
-      else if (fiatCurrency != null) maps.fiat.set(fiatCurrency, rate)
+      if (pluginId != null) {
+        maps.crypto.set(toCryptoKey({ pluginId, tokenId }), rate)
+      } else if (fiatCurrency != null) maps.fiat.set(fiatCurrency, rate)
     }
     overrideMapsCache.set(fixedRates, maps)
   }
@@ -131,9 +127,8 @@ const overrideMapsOf = (fixedRates: FixedRates): OverrideMaps => {
  * USD per one unit of the asset: its crypto override, else the default.
  */
 export const usdOf = (fixedRates: FixedRates, asset: EdgeAsset): number =>
-  overrideMapsOf(fixedRates).crypto.get(
-    assetKey(asset.pluginId, asset.tokenId)
-  ) ?? fixedRates.default
+  overrideMapsOf(fixedRates).crypto.get(toCryptoKey(asset)) ??
+  fixedRates.default
 
 /**
  * Units of the fiat (a bare code, such as `EUR`) per one USD:
