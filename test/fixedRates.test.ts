@@ -395,13 +395,13 @@ describe('fixedRatesV3', () => {
 
   it('reads stored history through the couch reader by default', async () => {
     // The isolated couch module throws on use, so reaching it fails here:
-    let error: unknown
+    let caught: unknown
     try {
       await fixedRatesV3(request('USD', [{ asset: btc }], []), rightNow, fixed)
-    } catch (e: unknown) {
-      error = e
+    } catch (error: unknown) {
+      caught = error
     }
-    assert.match(String(error), /providers\/couch \(readRateDocs\)/)
+    assert.match(String(caught), /providers\/couch \(readRateDocs\)/)
   })
 
   describe('historical', () => {
