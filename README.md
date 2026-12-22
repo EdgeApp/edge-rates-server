@@ -138,7 +138,7 @@ The coinrank routes (`/v2/coinrank`, `/v2/coinrankAsset` and `/v2/coinrankList`)
 are the exception: they ignore `fixedRates` and still read Redis, which the idle
 engines never fill. With an empty Redis, `/v2/coinrank` and `/v2/coinrankAsset`
 answer 400 and `/v2/coinrankList` is empty. A test stack that calls them must seed
-Redis (the `coinrank_USD` markets, and the `coingeckoassets` hash for the list) and
+Redis (the `coinrank_iso:USD` markets, and the `coingeckoassets` hash for the list) and
 point `ratesServerAddress` at this server (for example
 `http://127.0.0.1:<httpPort>`, not the default port 8087), because a non-USD
 coinrank request converts the USD markets through `/v2/exchangeRate` at that
