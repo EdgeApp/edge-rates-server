@@ -1,4 +1,11 @@
-import { asMaybe, asObject, asString, asValue, uncleaner } from 'cleaners'
+import {
+  asMaybe,
+  asObject,
+  asString,
+  asValue,
+  type Cleaner,
+  uncleaner
+} from 'cleaners'
 import {
   asCouchDoc,
   bulkGet,
@@ -20,6 +27,7 @@ import {
   expandReturnedFiatRates,
   groupCryptoRatesByTime,
   groupFiatRatesByTime,
+  isPositiveNumber,
   reduceRequestedCryptoRates,
   reduceRequestedFiatRates
 } from '../utils'
@@ -32,6 +40,69 @@ export const dbData: nano.DocumentScope<RateDocument> =
 
 const asRatesDoc = asCouchDoc(asRateDocument)
 const wasRatesDoc = uncleaner(asRatesDoc)
+
+const asPositiveNumber: Cleaner<number> = raw => {
+  if (!isPositiveNumber(raw)) throw new TypeError('Expected a positive number')
+  return raw
+}
+const asStoredRate = asObject({ USD: asPositiveNumber })
+
+/**
+ * Reads one section (`crypto` or `fiat`) of a stored `rates_data` row value
+ * by value, so one bad value falls back to the config alone. Only a positive
+ * number is usable. A missing section is empty. Whatever is left out is
+ * logged with the row's id.
+ */
+const readRateSection = (
+  id: string,
+  name: string,
+  raw: unknown
+): Record<string, { USD: number }> => {
+  const out: Record<string, { USD: number }> = {}
+  if (raw == null) return out
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    console.warn(`fixed rates: rates_data ${id} ${name} is not an object`)
+    return out
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    const rate = asMaybe(asStoredRate)(value)
+    if (rate != null) out[key] = rate
+    else {
+      console.warn(
+        `fixed rates: rates_data ${id} ${name}.${key}.USD is not a positive number`
+      )
+    }
+  }
+  return out
+}
+
+/**
+ * Reads `rates_data` documents by id, leaving out missing and deleted ones.
+ * Each section and each value is read on its own (`readRateSection`). The
+ * fixed-rates mode reads its stored history with this.
+ */
+export const readRateDocs = async (
+  ids: string[]
+): Promise<Map<string, RateDocument>> => {
+  const out = new Map<string, RateDocument>()
+  const documents = await bulkGet<RateDocument>(
+    config.couchUri,
+    'rates_data',
+    ids.map(id => ({ id }))
+  )
+  for (const result of documents.results) {
+    for (const doc of result.docs) {
+      if ('error' in doc) continue
+      if (asMaybe(asDeletedCouchDoc)(doc.ok) != null) continue
+      const raw: { crypto?: unknown; fiat?: unknown } = doc.ok
+      out.set(result.id, {
+        crypto: readRateSection(result.id, 'crypto', raw.crypto),
+        fiat: readRateSection(result.id, 'fiat', raw.fiat)
+      })
+    }
+  }
+  return out
+}
 
 export const couch: RateProvider = {
   providerId: 'couch',
