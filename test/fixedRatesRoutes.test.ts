@@ -4,7 +4,7 @@ import type { ExpressRequest } from 'serverlet/express'
 
 import { asFixedRates, config } from '../src/config'
 import * as getRatesModule from '../src/v3/getRates'
-import { idleForFixedRates } from '../src/v3/indexEngines'
+import { idleForFixedRates, main } from '../src/v3/indexEngines'
 import { ratesV2, rateV2 } from '../src/v3/legacyRouter'
 import { ratesV3, routerSyncedDocuments } from '../src/v3/router'
 import type { GetRatesFunc } from '../src/v3/types'
@@ -234,14 +234,14 @@ describe('idleForFixedRates', () => {
     console.log = (...args: unknown[]) => {
       logs.push(args.join(' '))
     }
-    let timer: NodeJS.Timeout | undefined
+    let idle: ReturnType<typeof idleForFixedRates> | undefined
     try {
-      timer = idleForFixedRates(fixed)
+      idle = idleForFixedRates(fixed)
+      assert.isTrue(idle.started)
     } finally {
       console.log = realLog
-      if (timer != null) clearInterval(timer)
+      idle?.stop()
     }
-    assert.isDefined(timer)
     assert.deepEqual(logs, ['fixed rates: no engines run'])
   })
 
@@ -249,5 +249,40 @@ describe('idleForFixedRates', () => {
     assert.throws(() => {
       idleForFixedRates({ default: 0, overrides: [] })
     }, /fixedRates\.default/)
+  })
+})
+
+describe('engines entry', () => {
+  const realLog = console.log
+  let calls: string[] = []
+  const steps = {
+    bootstrapV3SyncedDocs: async () => {
+      calls.push('bootstrap')
+    },
+    startEngines: () => {
+      calls.push('engines')
+    }
+  }
+  beforeEach(() => {
+    calls = []
+    console.log = () => {}
+  })
+  afterEach(() => {
+    config.fixedRates = originalFixedRates
+    console.log = realLog
+  })
+
+  it('bootstraps nothing and starts no engine with fixedRates', async () => {
+    config.fixedRates = fixed
+    const idle = await main(steps)
+    idle?.stop()
+    assert.isDefined(idle)
+    assert.deepEqual(calls, [])
+  })
+
+  it('bootstraps, then starts the engines, without fixedRates', async () => {
+    config.fixedRates = undefined
+    assert.isUndefined(await main(steps))
+    assert.deepEqual(calls, ['bootstrap', 'engines'])
   })
 })
