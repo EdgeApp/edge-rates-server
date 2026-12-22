@@ -131,8 +131,8 @@ one of the edgerates engine's fiats) still answers `No rate found`; `/v3/rates`
 prices every asset and fiat it is asked for.
 If `rates_data` cannot be read, historical values fall back to the config. The server
 refuses to start on an invalid `fixedRates`, naming the field, and that includes a
-key it does not know (in `fixedRates` itself or in an override) and a `tokenId` on
-a fiat override.
+key it does not know (in `fixedRates` itself or in an override) and a `tokenId`,
+even `null`, on a fiat override.
 
 The coinrank routes (`/v2/coinrank`, `/v2/coinrankAsset` and `/v2/coinrankList`)
 are the exception: they ignore `fixedRates` and still read Redis, which the idle

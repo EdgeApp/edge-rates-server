@@ -3,11 +3,11 @@ import {
   asArray,
   asEither,
   asMaybe,
-  asNull,
   asNumber,
   asObject,
   asOptional,
   asString,
+  asValue,
   type Cleaner,
   type ObjectCleaner
 } from 'cleaners'
@@ -102,37 +102,28 @@ const asExactObject = <T extends object>(
  * One fixed-rates override. A crypto override names `pluginId` (and
  * `tokenId`) and gives USD per one unit of that asset. A fiat override names
  * `fiatCurrency` and gives units of that fiat per one USD. Both kinds share one
- * shape here so `checkFixedRates` can name an override that has both keys, or
- * neither, rather than the cleaner silently dropping one of them.
+ * shape here so `checkFixedRates` can say that an override has both keys, or
+ * neither, where a cleaner per kind would only report an unknown key.
  */
 const asFixedRateOverride = asExactObject(
   asObject({
     rate: asNumber,
     pluginId: asOptional(asString),
-    tokenId: asOptional(asEither(asString, asNull)),
+    // Null means the native asset, as absent does. The two stay apart here
+    // because `checkFixedRates` refuses either value on a fiat override:
+    tokenId: asEither(asValue(null, undefined), asString),
     fiatCurrency: asOptional(asString)
   })
 )
 
-export interface FixedRateOverride {
-  rate: number
-  pluginId?: string
-  tokenId?: string | null
-  fiatCurrency?: string
-}
-
-export interface FixedRates {
-  /** The USD price of one unit of every crypto asset with no override */
-  default: number
-  overrides: FixedRateOverride[]
-}
-
-export const asFixedRates: Cleaner<FixedRates> = asExactObject(
+export const asFixedRates = asExactObject(
   asObject({
+    // The USD price of one unit of every crypto asset with no override:
     default: asNumber,
     overrides: asOptional(asArray(asFixedRateOverride), [])
   })
 )
+export type FixedRates = ReturnType<typeof asFixedRates>
 
 // Config:
 

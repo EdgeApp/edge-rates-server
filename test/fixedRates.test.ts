@@ -1,7 +1,7 @@
 import { assert } from 'chai'
 import { describe, it } from 'mocha'
 
-import { asConfig, asFixedRates, type FixedRates } from '../src/config'
+import { asConfig, asFixedRates } from '../src/config'
 import type * as FixedRatesModule from '../src/v3/fixedRates'
 import type { GetRatesParams, RateDocument } from '../src/v3/types'
 
@@ -53,13 +53,13 @@ const loadIsolated = (): typeof FixedRatesModule => {
 }
 const { checkFixedRates, fixedRatesV3, perUsdOf, usdOf } = loadIsolated()
 
-const fixed: FixedRates = {
+const fixed = asFixedRates({
   default: 10000,
   overrides: [
     { rate: 60000, pluginId: 'bitcoin' },
     { rate: 0.9, fiatCurrency: 'iso:EUR' }
   ]
-}
+})
 
 const USDC = 'a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const rightNow = new Date('2026-03-01T12:00:30.000Z')
@@ -100,9 +100,11 @@ const request = (
 })
 
 describe('checkFixedRates', () => {
-  const refuses = (config: FixedRates, field: RegExp): void => {
+  // Each config goes through the cleaner first, as the server's does:
+  const refuses = (raw: unknown, field: RegExp): void => {
+    const clean = asFixedRates(raw)
     assert.throws(() => {
-      checkFixedRates(config)
+      checkFixedRates(clean)
     }, field)
   }
 
@@ -202,7 +204,7 @@ describe('checkFixedRates', () => {
     )
   })
 
-  it('refuses tokenId on a fiat override', () => {
+  it('refuses tokenId on a fiat override, null included', () => {
     refuses(
       {
         default: 1,
@@ -220,14 +222,16 @@ describe('checkFixedRates', () => {
   })
 
   it('accepts tokenId absent, null or a string', () => {
-    checkFixedRates({
-      default: 1,
-      overrides: [
-        { rate: 1, pluginId: 'bitcoin' },
-        { rate: 1, pluginId: 'ethereum', tokenId: null },
-        { rate: 1, pluginId: 'ethereum', tokenId: USDC }
-      ]
-    })
+    checkFixedRates(
+      asFixedRates({
+        default: 1,
+        overrides: [
+          { rate: 1, pluginId: 'bitcoin' },
+          { rate: 1, pluginId: 'ethereum', tokenId: null },
+          { rate: 1, pluginId: 'ethereum', tokenId: USDC }
+        ]
+      })
+    )
   })
 })
 
@@ -289,10 +293,10 @@ describe('asFixedRates', () => {
 })
 
 describe('usdOf and perUsdOf', () => {
-  const tokenFixed: FixedRates = {
+  const tokenFixed = asFixedRates({
     default: 10000,
     overrides: [{ rate: 1, pluginId: 'ethereum', tokenId: USDC }]
-  }
+  })
 
   it('gives the default for any asset with no override', () => {
     assert.strictEqual(usdOf(fixed, eth), 10000)

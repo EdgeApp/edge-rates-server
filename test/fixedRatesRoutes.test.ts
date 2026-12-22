@@ -2,7 +2,7 @@ import { assert } from 'chai'
 import { afterEach, beforeEach, describe, it } from 'mocha'
 import type { ExpressRequest } from 'serverlet/express'
 
-import { config, type FixedRates } from '../src/config'
+import { asFixedRates, config } from '../src/config'
 import * as getRatesModule from '../src/v3/getRates'
 import { idleForFixedRates } from '../src/v3/indexEngines'
 import { ratesV2, rateV2 } from '../src/v3/legacyRouter'
@@ -12,14 +12,14 @@ import type { GetRatesFunc } from '../src/v3/types'
 const USDC = 'a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const polygonUsdc = '2791bca1f2de4661ed88a30c99a7a9449aa84174'
 
-const fixed: FixedRates = {
+const fixed = asFixedRates({
   default: 10000,
   overrides: [
     { rate: 60000, pluginId: 'bitcoin', tokenId: null },
     { rate: 1, pluginId: 'ethereum', tokenId: USDC },
     { rate: 0.9, fiatCurrency: 'iso:EUR' }
   ]
-}
+})
 
 // The router reads `getRates` through the module's exports at call time,
 // so replacing the export stubs it:
