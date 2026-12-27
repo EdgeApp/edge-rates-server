@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- added: A `fixedRates` server config for test environments. `/v3/rates`, `/v2/exchangeRate` and `/v2/exchangeRates` answer from a USD-anchored config (a default USD price for every crypto asset, plus per-asset and per-fiat overrides) and from stored history, falling back to the config, and touch no provider, Redis tier or leaderboard. The coinrank routes still read Redis, so a test stack that calls them seeds Redis and points `ratesServerAddress` at this server. The server refuses an invalid config at startup, naming the field.
 - added: Arc exchange rate support
 - added: Add script to wipe out provider rates from docs
 - added: Robinhood Chain exchange rate support

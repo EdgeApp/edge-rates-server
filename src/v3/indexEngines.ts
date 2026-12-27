@@ -1,5 +1,9 @@
+import { makePeriodicTask, type PeriodicTask } from 'edge-server-tools'
+
+import { config, type FixedRates } from '../config'
 import { snooze } from '../utils/utils'
 import { ONE_HOUR } from './constants'
+import { checkFixedRates } from './fixedRates'
 import {
   apiProviders,
   dbProviders,
@@ -58,12 +62,36 @@ const startEngines = (): void => {
   }
 }
 
-async function main(): Promise<void> {
-  await bootstrapV3SyncedDocs()
-  startEngines()
+/**
+ * The fixed-rates engines entry: checks the config, runs no engine, and
+ * stays up, idle. A process manager restarts an entry that exits, so exiting
+ * would show as a crash loop (pm2.json restarts it on any exit). Returns the
+ * idle task.
+ */
+export const idleForFixedRates = (fixedRates: FixedRates): PeriodicTask => {
+  checkFixedRates(fixedRates)
+  console.log('fixed rates: no engines run')
+  const idle = makePeriodicTask(() => {}, ONE_HOUR)
+  idle.start({ wait: true })
+  return idle
 }
 
-main().catch((error: unknown) => {
-  console.error(error)
-  process.exit(1)
-})
+/**
+ * Runs every engine, or with `fixedRates` none, returning the idle task.
+ * Tests pass their own steps.
+ */
+export async function main(
+  steps = { bootstrapV3SyncedDocs, startEngines }
+): Promise<PeriodicTask | undefined> {
+  if (config.fixedRates != null) return idleForFixedRates(config.fixedRates)
+  await steps.bootstrapV3SyncedDocs()
+  steps.startEngines()
+}
+
+// Tests import this module without starting the engines:
+if (require.main === module) {
+  main().catch((error: unknown) => {
+    console.error(error)
+    process.exit(1)
+  })
+}

@@ -4,6 +4,7 @@ import { pickMethod, pickPath, withCors } from 'serverlet'
 import { makeExpressRoute } from 'serverlet/express'
 
 import { config } from '../config'
+import { checkFixedRates } from './fixedRates'
 import {
   ratesV2,
   rateV2,
@@ -15,6 +16,10 @@ import { heartbeatV3, ratesV3 } from './router'
 import { bootstrapV3SyncedDocs } from './syncedDocs'
 
 async function main(): Promise<void> {
+  if (config.fixedRates != null) {
+    checkFixedRates(config.fixedRates)
+    console.log('fixed rates: answering every rate from the config')
+  }
   await bootstrapV3SyncedDocs()
   server()
 }

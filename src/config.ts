@@ -1,11 +1,15 @@
 import { makeConfig } from 'cleaner-config'
 import {
   asArray,
+  asEither,
   asMaybe,
   asNumber,
   asObject,
   asOptional,
-  asString
+  asString,
+  asValue,
+  type Cleaner,
+  type ObjectCleaner
 } from 'cleaners'
 
 // Customization:
@@ -70,6 +74,56 @@ const providerDefaults = {
     uri: 'http://ar.coinmonitor.info'
   }
 }
+
+// Fixed rates:
+
+/**
+ * Wraps an object cleaner so it refuses any key its shape does not declare,
+ * naming the key, where `asObject` alone would drop it. A misspelled key in
+ * the fixed-rates config then refuses startup instead of changing what the
+ * config means.
+ */
+const asExactObject = <T extends object>(
+  cleaner: ObjectCleaner<T>
+): Cleaner<T> => {
+  const known = new Set(Object.keys(cleaner.shape))
+  return raw => {
+    const clean = cleaner(raw)
+    for (const key of Object.keys(raw)) {
+      if (!known.has(key)) {
+        throw new TypeError(`Unknown key ${JSON.stringify(key)}`)
+      }
+    }
+    return clean
+  }
+}
+
+/**
+ * One fixed-rates override. A crypto override names `pluginId` (and
+ * `tokenId`) and gives USD per one unit of that asset. A fiat override names
+ * `fiatCurrency` and gives units of that fiat per one USD. Both kinds share one
+ * shape here so `checkFixedRates` can say that an override has both keys, or
+ * neither, where a cleaner per kind would only report an unknown key.
+ */
+const asFixedRateOverride = asExactObject(
+  asObject({
+    rate: asNumber,
+    pluginId: asOptional(asString),
+    // Null means the native asset, as absent does. The two stay apart here
+    // because `checkFixedRates` refuses either value on a fiat override:
+    tokenId: asEither(asValue(null, undefined), asString),
+    fiatCurrency: asOptional(asString)
+  })
+)
+
+export const asFixedRates = asExactObject(
+  asObject({
+    // The USD price of one unit of every crypto asset with no override:
+    default: asNumber,
+    overrides: asOptional(asArray(asFixedRateOverride), [])
+  })
+)
+export type FixedRates = ReturnType<typeof asFixedRates>
 
 // Config:
 
@@ -223,7 +277,13 @@ export const asConfig = asObject({
   coinrankOffsetSeconds: asOptional(asNumber, 0),
   ratesOffsetSeconds: asOptional(asNumber, 0),
 
-  ratesLookbackLimit: asOptional(asNumber, 604800000)
+  ratesLookbackLimit: asOptional(asNumber, 604800000),
+
+  /**
+   * Answer every rate from this config and the stored `rates_data` history
+   * instead of the providers. See README "Fixed rates".
+   */
+  fixedRates: asOptional(asFixedRates)
 })
 
 export const config = makeConfig(asConfig, 'serverConfig.json')
