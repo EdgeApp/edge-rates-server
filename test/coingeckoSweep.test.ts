@@ -58,6 +58,8 @@ const makeMapping = (
 
 describe('sweepTokenMappings', () => {
   let coins: unknown
+  let coinList: () => Promise<Response>
+  let stalledDocument: string | undefined
   let spotMeta: () => Promise<Response>
   let documents: Record<string, object>
   let errors: string[]
@@ -65,12 +67,15 @@ describe('sweepTokenMappings', () => {
   let rev = 0
 
   const db = {
-    get: async (id: string): Promise<unknown> => ({
-      _id: id,
-      ...documents[id],
-      // A synced document ignores a rev it has already seen:
-      _rev: String(++rev)
-    }),
+    get: async (id: string): Promise<unknown> => {
+      if (id === stalledDocument) await new Promise(() => {})
+      return {
+        _id: id,
+        ...documents[id],
+        // A synced document ignores a rev it has already seen:
+        _rev: String(++rev)
+      }
+    },
     insert: async (doc: any): Promise<unknown> => {
       inserted.push(doc._id)
       documents[doc._id] = doc
@@ -87,6 +92,8 @@ describe('sweepTokenMappings', () => {
 
   beforeEach(() => {
     coins = [usdc, usdt]
+    coinList = async () => new Response(JSON.stringify(coins))
+    stalledDocument = undefined
     spotMeta = async () => makeSpotMeta(evmAddress)
     documents = {}
     errors = []
@@ -97,7 +104,7 @@ describe('sweepTokenMappings', () => {
     global.fetch = async input => {
       const { url } = new Request(input)
       if (url.includes('/coins/list')) {
-        return new Response(JSON.stringify(coins))
+        return await coinList()
       }
       if (url === 'https://api.hyperliquid.xyz/info') return await spotMeta()
       return new Response('unknown url', { status: 404 })
@@ -236,6 +243,31 @@ describe('sweepTokenMappings', () => {
       assert.property(await sweep(10), 'hypercore_old')
     }
     assert.match(errors[0], /hyperliquid timed out/)
+  })
+
+  it('should give up on a stalled coin list', async () => {
+    for (const stall of [
+      async () => await new Promise<Response>(() => {}),
+      async () => new Response(new ReadableStream())
+    ]) {
+      coinList = stall
+      const error = await sweep(10).catch((error: unknown) => error)
+      assert.match(String(error), /coingecko timed out/)
+    }
+    assert.deepEqual(inserted, [])
+  })
+
+  it('should give up on a stalled settings document', async () => {
+    for (const id of [
+      'tokenTypes',
+      'platformPriority',
+      'crosschain',
+      'crosschain:automated'
+    ]) {
+      stalledDocument = id
+      const error = await sweep(10).catch((error: unknown) => error)
+      assert.include(String(error), `rates_settings ${id} timed out`)
+    }
   })
 
   it('should store nothing when the reply format changed', async () => {

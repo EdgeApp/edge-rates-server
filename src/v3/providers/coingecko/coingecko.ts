@@ -14,7 +14,7 @@ import { config } from '../../../config'
 import { coingeckoAssetsInternal } from '../../../providers/coingecko'
 import type { AssetMap } from '../../../rates'
 import { hsetAsync } from '../../../utils/dbUtils'
-import { dateOnly, snooze } from '../../../utils/utils'
+import { dateOnly, snooze, withTimeout } from '../../../utils/utils'
 import { TOKEN_TYPES_KEY } from '../../constants'
 import { makeSyncedDocumentOptions } from '../../syncedDocHelpers'
 import {
@@ -54,18 +54,29 @@ import {
 } from './defaultPluginIdMapping'
 import { sweepHyperCoreLinks } from './hyperCoreLinks'
 
+const requestTimeoutMs = 30 * 1000
+
 const fetchCoingecko = async (
   input: RequestInfo,
-  init: RequestInit = {}
+  timeoutMs = requestTimeoutMs
 ): Promise<unknown> => {
   const headers = {
     'x-cg-pro-api-key': config.providers.coingeckopro.apiKey
   }
   let retryCount = 0
   while (true) {
-    const response = await fetch(input, { headers, ...init })
+    const reply = await withTimeout('coingecko', timeoutMs, async signal => {
+      const response = await fetch(input, { headers, signal })
+      if (response.status === 429) return { isLimited: true }
+      if (!response.ok) {
+        const message = await response.text()
+        throw new Error(`coingecko failed to fetch: ${message}`)
+      }
+      const json: unknown = await response.json()
+      return { isLimited: false, json }
+    })
 
-    if (response.status === 429) {
+    if (reply.isLimited) {
       await snooze(1000)
       retryCount++
       if (retryCount > 2) {
@@ -74,13 +85,7 @@ const fetchCoingecko = async (
       continue // retry
     }
 
-    if (!response.ok) {
-      const message = await response.text()
-      throw new Error(`coingecko failed to fetch: ${message}`)
-    }
-
-    const json = await response.json()
-    return json
+    return reply.json
   }
 }
 
@@ -314,8 +319,6 @@ export const mergeCrossChainMappings = (opts: {
   return { ...kept, ...swept }
 }
 
-const requestTimeoutMs = 30 * 1000
-
 /** The parts of the `rates_settings` database that the sweep uses. */
 interface SettingsDatabase {
   get: (id: string) => Promise<unknown>
@@ -327,16 +330,23 @@ export const sweepTokenMappings = async (
   db: SettingsDatabase,
   timeoutMs = requestTimeoutMs
 ): Promise<void> => {
+  // A stalled read must not stop the later sweeps:
+  const getDoc = async (id: string): Promise<unknown> =>
+    await withTimeout(`rates_settings ${id}`, timeoutMs, async () => {
+      return await db.get(id)
+    })
+
   const json = await fetchCoingecko(
-    `${config.providers.coingeckopro.uri}/api/v3/coins/list?include_platform=true`
+    `${config.providers.coingeckopro.uri}/api/v3/coins/list?include_platform=true`,
+    timeoutMs
   )
   const data = asCoingeckoAssetResponse(json)
-  const tokenTypes = asCouchDoc(asTokenTypeMap)(await db.get(TOKEN_TYPES_KEY))
+  const tokenTypes = asCouchDoc(asTokenTypeMap)(await getDoc(TOKEN_TYPES_KEY))
   const platformPriority = asCouchDoc(asNumberMap)(
-    await db.get('platformPriority')
+    await getDoc('platformPriority')
   )
 
-  const crossChainStoredDoc = asCrossChainDoc(await db.get('crosschain'))
+  const crossChainStoredDoc = asCrossChainDoc(await getDoc('crosschain'))
 
   const stored = {
     platformPriority: platformPriority.doc,
@@ -383,7 +393,7 @@ export const sweepTokenMappings = async (
     })
   )
 
-  const crossChainAutoDocument = await db.get('crosschain:automated')
+  const crossChainAutoDocument = await getDoc('crosschain:automated')
   const crossChainAutoDoc = asCrossChainDoc(crossChainAutoDocument)
   await db.insert(
     wasCrossChainDoc({
