@@ -13,14 +13,13 @@ import {
   asGetRatesParams,
   asIncomingGetRatesParams,
   asV2CurrencyCodeMapDoc,
-  type CrossChainMapping,
   type CryptoRate,
   type FiatRate,
   type GetRatesParams,
   type IncomingGetRatesParams,
   type V2CurrencyCodeMap
 } from './types'
-import { toCryptoKey } from './utils'
+import { combineCrossChainMappings, toCryptoKey } from './utils'
 
 const fixIncomingGetRatesParams = (
   rawParams: IncomingGetRatesParams,
@@ -61,9 +60,9 @@ const fixIncomingGetRatesParams = (
 
 // Map incoming crypto assets to their cross-chain canonical versions
 // Also return a mapping from each original asset key to its canonical key
-let crosschainMappings: CrossChainMapping = {}
+let crosschainMappings = combineCrossChainMappings({}, {})
 
-const applyCrossChainMappings = (
+export const applyCrossChainMappings = (
   params: GetRatesParams
 ): {
   mappedParams: GetRatesParams
@@ -116,16 +115,16 @@ export const routerSyncedDocuments = [
 ] as const
 
 defaultCrossChainSyncDoc.onChange(defaultMappings => {
-  crosschainMappings = {
-    ...automatedCrossChainSyncDoc.doc,
-    ...defaultMappings
-  }
+  crosschainMappings = combineCrossChainMappings(
+    automatedCrossChainSyncDoc.doc,
+    defaultMappings
+  )
 })
 automatedCrossChainSyncDoc.onChange(automatedMappings => {
-  crosschainMappings = {
-    ...automatedMappings,
-    ...defaultCrossChainSyncDoc.doc
-  }
+  crosschainMappings = combineCrossChainMappings(
+    automatedMappings,
+    defaultCrossChainSyncDoc.doc
+  )
 })
 
 /**

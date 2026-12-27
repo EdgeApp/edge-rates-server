@@ -1,6 +1,7 @@
 import {
   asArray,
   asEither,
+  asMaybe,
   asNull,
   asNumber,
   asObject,
@@ -15,16 +16,20 @@ import { makeSyncedDocumentOptions } from '../../syncedDocHelpers'
 import {
   asStringNullMap,
   asTokenMap,
+  asTokenTypeMap,
   type NumberMap,
   type RateBuckets,
   type RateEngine,
   type RateProvider,
+  type StringNullMap,
   type TokenMap,
+  type TokenTypeMap,
   wasExistingMappings
 } from '../../types'
 import {
   createTokenId,
   expandReturnedCryptoRates,
+  invertPlatformMapping,
   isCurrent,
   reduceRequestedCryptoRates,
   toCryptoKey
@@ -66,28 +71,31 @@ const fetchCoinmarketcap = async (
   }
 }
 
-const asCoinMarketCapAssetResponse = asObject({
+export const asCoinMarketCapAssetResponse = asObject({
   data: asArray(
-    asObject({
-      id: asNumber, // 1839,
-      // "rank": 3,
-      name: asString, // "Binance Coin",
-      symbol: asString, // "BNB",
-      // slug: asString, // "binance-coin",
-      // "is_active": 1,
-      // "first_historical_data": "2017-07-25T04:30:05.000Z",
-      // "last_historical_data": "2020-05-05T20:44:02.000Z",
-      platform: asEither(
-        asNull,
-        asObject({
-          id: asNumber, // 1027,
-          name: asString, // "Ethereum",
-          // "symbol": "ETH",
-          // slug: asString, // "ethereum",
-          token_address: asString // "0xB8c77482e45F1F44dE1745F52C74426C631bDD52"
-        })
-      )
-    })
+    // One malformed coin must not drop the whole list:
+    asMaybe(
+      asObject({
+        id: asNumber, // 1839,
+        // "rank": 3,
+        name: asString, // "Binance Coin",
+        symbol: asString, // "BNB",
+        // slug: asString, // "binance-coin",
+        // "is_active": 1,
+        // "first_historical_data": "2017-07-25T04:30:05.000Z",
+        // "last_historical_data": "2020-05-05T20:44:02.000Z",
+        platform: asEither(
+          asNull,
+          asObject({
+            id: asNumber, // 1027,
+            // name: asString, // "Ethereum",
+            // "symbol": "ETH",
+            // slug: asString, // "ethereum",
+            token_address: asString // "0xB8c77482e45F1F44dE1745F52C74426C631bDD52"
+          })
+        )
+      })
+    )
   )
 })
 
@@ -170,44 +178,30 @@ automatedTokenMappingsSyncDoc.onChange(autoMappings => {
   }
 })
 
-const tokenMapping: RateEngine = async () => {
+/** The stored settings override the bundled defaults. */
+export const buildCoinmarketcapMapping = (
+  assets: ReturnType<typeof asCoinMarketCapAssetResponse>['data'],
+  stored: { platforms: StringNullMap; tokenTypes: TokenTypeMap }
+): { mapping: TokenMap; skippedCount: number } => {
   const mapping: TokenMap = {}
+  let skippedCount = 0
 
-  // Add the mainnet currency mapping
-  for (const [key, value] of Object.entries(
-    coinmarketcapMainnetCurrencyMapping
-  )) {
-    if (value === null) continue
-    mapping[key] = {
-      id: value,
-      displayName: key
+  const tokenTypeMap: TokenTypeMap = {
+    ...defaultTokenTypes,
+    ...stored.tokenTypes
+  }
+  const pluginIds = invertPlatformMapping(
+    coinmarketcapPlatformIdMapping,
+    stored.platforms
+  )
+
+  for (const asset of assets) {
+    if (asset == null) {
+      ++skippedCount
+      continue
     }
-  }
-
-  const json = await fetchCoinmarketcap(
-    `${config.providers.coinMarketCapHistorical.uri}/v1/cryptocurrency/map?aux=platform`
-  )
-  const tokenTypes = asCouchDoc(asStringNullMap)(
-    await dbSettings.get(TOKEN_TYPES_KEY)
-  )
-
-  const data = asCoinMarketCapAssetResponse(json)
-
-  // The settings documents keep the contents they were created with, so chains
-  // added since then come from the bundled defaults:
-  const tokenTypeMap = { ...defaultTokenTypes, ...tokenTypes.doc }
-  const invertPlatformMapping: Record<string, string> = {}
-  for (const [key, value] of Object.entries({
-    ...coinmarketcapPlatformIdMapping,
-    ...platformIdMappingSyncDoc.doc
-  })) {
-    if (value === null) continue
-    invertPlatformMapping[value] = key
-  }
-
-  for (const asset of data.data) {
     if (asset.platform == null) continue
-    const pluginId = invertPlatformMapping[asset.platform.id]
+    const pluginId = pluginIds.get(asset.platform.id.toString())
     if (pluginId == null) continue
 
     try {
@@ -227,8 +221,31 @@ const tokenMapping: RateEngine = async () => {
     }
   }
 
+  return { mapping, skippedCount }
+}
+
+const tokenMapping: RateEngine = async () => {
+  const json = await fetchCoinmarketcap(
+    `${config.providers.coinMarketCapHistorical.uri}/v1/cryptocurrency/map?aux=platform`
+  )
+  const { data } = asCoinMarketCapAssetResponse(json)
+  const tokenTypes = asCouchDoc(asTokenTypeMap)(
+    await dbSettings.get(TOKEN_TYPES_KEY)
+  )
+
+  const { mapping, skippedCount } = buildCoinmarketcapMapping(data, {
+    platforms: platformIdMappingSyncDoc.doc,
+    tokenTypes: tokenTypes.doc
+  })
+  if (skippedCount > 0) {
+    console.error(
+      `coinmarketcap sweep skipped ${skippedCount} of ${data.length} coins`
+    )
+  }
+
   const combinedTokenMappings: TokenMap = {
     ...automatedTokenMappingsSyncDoc.doc,
+    ...createDefaultTokenMappings(),
     ...mapping
   }
 

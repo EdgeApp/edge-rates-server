@@ -9,6 +9,7 @@ import {
   asOptional,
   asString,
   asValue,
+  type Cleaner,
   uncleaner
 } from 'cleaners'
 import { asCouchDoc, type DatabaseSetup } from 'edge-server-tools'
@@ -164,14 +165,14 @@ type TokenType =
   | null
 export type TokenTypeMap = Record<string, TokenType>
 
-const asTokenType = asEither(
-  asValue('simple'),
-  asValue('evm'),
-  asValue('cosmos'),
-  asValue('xrpl'),
-  asValue('colon-delimited'),
-  asValue('lowercase'),
-  asNull
+const asTokenType: Cleaner<TokenType> = asValue(
+  'simple',
+  'evm',
+  'cosmos',
+  'xrpl',
+  'colon-delimited',
+  'lowercase',
+  null
 )
 export const asTokenTypeMap = asObject(asTokenType)
 

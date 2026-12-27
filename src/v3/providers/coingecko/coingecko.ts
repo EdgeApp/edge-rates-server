@@ -1,4 +1,12 @@
-import { asArray, asMaybe, asNumber, asObject, asString } from 'cleaners'
+import {
+  asArray,
+  asEither,
+  asMaybe,
+  asNumber,
+  asObject,
+  asString,
+  asUnknown
+} from 'cleaners'
 import { asCouchDoc, syncedDocument } from 'edge-server-tools'
 
 import { coinrankEngine } from '../../../coinrankEngine'
@@ -20,20 +28,22 @@ import {
   type RateBuckets,
   type RateEngine,
   type RateProvider,
+  type StringNullMap,
   type TokenMap,
+  type TokenTypeMap,
   wasCrossChainDoc,
   wasExistingMappings
 } from '../../types'
 import {
   createTokenId,
   expandReturnedCryptoRates,
+  invertPlatformMapping,
   isCurrent,
   reduceRequestedCryptoRates,
   toCryptoKey
 } from '../../utils'
 import { dbSettings } from '../couch'
 import {
-  defaultCrossChainMapping,
   defaultPlatformPriority,
   defaultTokenTypes
 } from '../edgerates/defaults'
@@ -75,12 +85,16 @@ const fetchCoingecko = async (
 export const asCoingeckoAssetResponse = asArray(
   // One malformed coin must not drop the whole list:
   asMaybe(
-    asObject({
-      id: asString,
-      symbol: asString,
-      name: asString,
-      platforms: asObject(asString)
-    })
+    asEither(
+      asObject({
+        id: asString,
+        symbol: asString,
+        name: asString,
+        platforms: asObject(asUnknown)
+      }),
+      // The id tells which stored mappings to keep:
+      asObject({ id: asString })
+    )
   )
 )
 
@@ -147,63 +161,87 @@ automatedTokenMappingsSyncDoc.onChange(automatedMappings => {
   }
 })
 
-const tokenMapping: RateEngine = async () => {
+interface CoingeckoSettings {
+  platformPriority: NumberMap
+  platforms: StringNullMap
+  tokenTypes: TokenTypeMap
+}
+
+interface CoingeckoMappings {
+  crossChainMapping: CrossChainMapping
+  /** True if a coin's id was unreadable, so any unlisted id could be it. */
+  hasUnknownId: boolean
+  /** Every id we could read, even if the rest of the coin was malformed. */
+  listedIds: Set<string>
+  /** Coins with something we could not read, for lack of the right type. */
+  skippedCount: number
+  skippedIds: Set<string>
+  /** Coins on a chain we support, plus the ones we could not read at all. */
+  tokenCount: number
+  uidMapping: TokenMap
+}
+
+/**
+ * Maps every coin to an id on its best chain, and its other chains to that one.
+ * The stored settings override the bundled defaults.
+ */
+export const buildCoingeckoMappings = (
+  assets: ReturnType<typeof asCoingeckoAssetResponse>,
+  stored: CoingeckoSettings
+): CoingeckoMappings => {
   const uidMapping: TokenMap = {}
   const crossChainMapping: CrossChainMapping = {}
+  const listedIds = new Set<string>()
+  const skippedIds = new Set<string>()
+  let hasUnknownId = false
+  let skippedCount = 0
+  let tokenCount = 0
 
-  // Add the mainnet currency mapping
-  for (const [key, value] of Object.entries(coingeckoMainnetCurrencyMapping)) {
-    if (value === null) continue
-    uidMapping[key] = {
-      id: value,
-      displayName: key
-    }
+  const tokenTypeMap: TokenTypeMap = {
+    ...defaultTokenTypes,
+    ...stored.tokenTypes
   }
-
-  const json = await fetchCoingecko(
-    `${config.providers.coingeckopro.uri}/api/v3/coins/list?include_platform=true`
+  const pluginIds = invertPlatformMapping(
+    coingeckoPlatformIdMapping,
+    stored.platforms
   )
-  const tokenTypes = asCouchDoc(asTokenTypeMap)(
-    await dbSettings.get(TOKEN_TYPES_KEY)
-  )
-
-  const data = asCoingeckoAssetResponse(json)
-
-  // The settings documents keep the contents they were created with, so chains
-  // added since then come from the bundled defaults:
-  const tokenTypeMap = { ...defaultTokenTypes, ...tokenTypes.doc }
-  const invertPlatformMapping: Record<string, string> = {}
-  for (const [key, value] of Object.entries({
-    ...coingeckoPlatformIdMapping,
-    ...platformIdMappingSyncDoc.doc
-  })) {
-    if (value === null) continue
-    invertPlatformMapping[value] = key
-  }
-
-  const platformPriorityDoc = await dbSettings.get('platformPriority')
   const platformPriority: NumberMap = {
     ...defaultPlatformPriority,
-    ...asCouchDoc(asNumberMap)(platformPriorityDoc).doc
+    ...stored.platformPriority
   }
-  const getPriority = (k: string): number =>
-    platformPriority[k] ?? Number.MAX_SAFE_INTEGER
+  const getPriority = (platform: string): number =>
+    platformPriority[pluginIds.get(platform) ?? ''] ?? Number.MAX_SAFE_INTEGER
 
-  for (const asset of data) {
-    if (asset == null) continue
-    const platforms = Object.entries(asset.platforms)
+  for (const asset of assets) {
+    if (asset == null) hasUnknownId = true
+    else listedIds.add(asset.id)
 
-    const sortedPlatforms = platforms.sort(
-      (a, b) =>
-        getPriority(invertPlatformMapping[a[0]]) -
-        getPriority(invertPlatformMapping[b[0]])
+    if (asset == null || !('platforms' in asset)) {
+      ++skippedCount
+      ++tokenCount
+      if (asset != null) skippedIds.add(asset.id)
+      continue
+    }
+
+    const sortedPlatforms = Object.entries(asset.platforms).sort(
+      (a, b) => getPriority(a[0]) - getPriority(b[0])
     )
 
     let destAsset: { destChain: string; edgeTokenId: string } | undefined
+    let hasToken = false
+    let isSkipped = false
 
     for (const [platform, address] of sortedPlatforms) {
-      const edgePluginId = invertPlatformMapping[platform]
+      if (address == null || address === '') continue
+
+      const edgePluginId = pluginIds.get(platform)
       if (edgePluginId == null) continue
+
+      hasToken = true
+      if (typeof address !== 'string') {
+        isSkipped = true
+        continue
+      }
 
       const tokenType = tokenTypeMap[edgePluginId]
       if (tokenType == null) continue
@@ -236,14 +274,90 @@ const tokenMapping: RateEngine = async () => {
         continue
       }
     }
+
+    if (hasToken) ++tokenCount
+    if (isSkipped) {
+      ++skippedCount
+      skippedIds.add(asset.id)
+    }
   }
 
+  return {
+    crossChainMapping,
+    hasUnknownId,
+    listedIds,
+    skippedCount,
+    skippedIds,
+    tokenCount,
+    uidMapping
+  }
+}
+
+/**
+ * Replaces the previous sweep's entries with the new ones, but keeps the
+ * previous entries that the new sweep missed because it could not read them.
+ */
+export const mergeCrossChainMappings = (opts: {
+  isMissed: (mapping: CrossChainMapping[string]) => boolean
+  previous: CrossChainMapping
+  swept: CrossChainMapping
+  uidMapping: TokenMap
+}): CrossChainMapping => {
+  const { isMissed, previous, swept, uidMapping } = opts
+  const kept: CrossChainMapping = {}
+  for (const [key, mapping] of Object.entries(previous)) {
+    // An asset with its own id now must not point elsewhere:
+    if (uidMapping[key] == null && isMissed(mapping)) kept[key] = mapping
+  }
+  return { ...kept, ...swept }
+}
+
+/** The parts of the `rates_settings` database that the sweep uses. */
+interface SettingsDatabase {
+  get: (id: string) => Promise<unknown>
+  insert: (doc: any) => Promise<unknown>
+}
+
+/** Reads the CoinGecko coin list into the `:automated` settings documents. */
+export const sweepTokenMappings = async (
+  db: SettingsDatabase
+): Promise<void> => {
+  const json = await fetchCoingecko(
+    `${config.providers.coingeckopro.uri}/api/v3/coins/list?include_platform=true`
+  )
+  const data = asCoingeckoAssetResponse(json)
+  const tokenTypes = asCouchDoc(asTokenTypeMap)(await db.get(TOKEN_TYPES_KEY))
+  const platformPriority = asCouchDoc(asNumberMap)(
+    await db.get('platformPriority')
+  )
+
+  const sweep = buildCoingeckoMappings(data, {
+    platformPriority: platformPriority.doc,
+    platforms: platformIdMappingSyncDoc.doc,
+    tokenTypes: tokenTypes.doc
+  })
+  if (sweep.skippedCount > 0) {
+    console.error(
+      `coingecko sweep skipped ${sweep.skippedCount} of ${sweep.tokenCount} coins`
+    )
+  }
+  // A changed reply format must not replace the stored mappings:
+  if (sweep.skippedCount >= sweep.tokenCount / 2) {
+    throw new Error('coingecko coin list has an unknown format')
+  }
+
+  const uidMapping: TokenMap = {
+    ...createDefaultTokenMappings(),
+    ...sweep.uidMapping
+  }
+
+  const previousTokenMappings = automatedTokenMappingsSyncDoc.doc
   const combinedTokenMappings: TokenMap = {
-    ...automatedTokenMappingsSyncDoc.doc,
+    ...previousTokenMappings,
     ...uidMapping
   }
 
-  await dbSettings.insert(
+  await db.insert(
     wasExistingMappings({
       id: automatedTokenMappingsSyncDoc.id,
       rev: automatedTokenMappingsSyncDoc.rev,
@@ -251,21 +365,33 @@ const tokenMapping: RateEngine = async () => {
     })
   )
 
-  const crossChainDefaultDocument = await dbSettings.get('crosschain')
-  const crossChainDefaultDoc = asCrossChainDoc(crossChainDefaultDocument)
-  const crossChainAutoDocument = await dbSettings.get('crosschain:automated')
+  const crossChainAutoDocument = await db.get('crosschain:automated')
   const crossChainAutoDoc = asCrossChainDoc(crossChainAutoDocument)
-  await dbSettings.insert(
+  await db.insert(
     wasCrossChainDoc({
       id: crossChainAutoDoc.id,
       rev: crossChainAutoDoc.rev,
-      doc: {
-        ...crossChainMapping,
-        ...defaultCrossChainMapping,
-        ...crossChainDefaultDoc.doc
-      }
+      doc: mergeCrossChainMappings({
+        // A skipped coin's entries point at the asset that has the coin's id:
+        isMissed: ({ destChain, tokenId }) => {
+          const key = toCryptoKey({ pluginId: destChain, tokenId })
+          const uid = previousTokenMappings[key]
+          if (uid == null) return false
+          return (
+            sweep.skippedIds.has(uid.id) ||
+            (sweep.hasUnknownId && !sweep.listedIds.has(uid.id))
+          )
+        },
+        previous: crossChainAutoDoc.doc,
+        swept: sweep.crossChainMapping,
+        uidMapping
+      })
     })
   )
+}
+
+const tokenMapping: RateEngine = async () => {
+  await sweepTokenMappings(dbSettings)
 }
 
 const getCurrentRates = async (ids: Set<string>): Promise<NumberMap> => {

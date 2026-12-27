@@ -7,13 +7,16 @@ import {
   ONE_MINUTE,
   TWENTY_FOUR_HOURS
 } from './constants'
+import { defaultCrossChainMapping } from './providers/edgerates/defaults'
 import type {
+  CrossChainMapping,
   CryptoRateMap,
   DateBuckets,
   EdgeAsset,
   EdgeTokenId,
   FiatRateMap,
   RateBuckets,
+  StringNullMap,
   TokenMap
 } from './types'
 
@@ -27,6 +30,60 @@ export const toCryptoKey = (asset: EdgeAsset): string => {
 export const fromCryptoKey = (key: string): EdgeAsset => {
   const [pluginId, tokenId] = key.split('_') as [string, string?]
   return { pluginId, tokenId }
+}
+
+/**
+ * Inverts a pluginId -> platform map. The settings documents keep the contents
+ * they were created with, so chains added since then come from the bundled map.
+ * A stored value wins, and a stored null turns a bundled chain off.
+ */
+export const invertPlatformMapping = (
+  bundled: StringNullMap,
+  stored: StringNullMap
+): Map<string, string> => {
+  const out = new Map<string, string>()
+  for (const [pluginId, platform] of Object.entries(bundled)) {
+    if (platform != null && !(pluginId in stored)) out.set(platform, pluginId)
+  }
+  // These go last, to win a platform that a bundled chain also names:
+  for (const [pluginId, platform] of Object.entries(stored)) {
+    if (platform != null) out.set(platform, pluginId)
+  }
+  return out
+}
+
+/**
+ * The stored `crosschain` document wins over the bundled defaults, which win
+ * over the daily sweep. To turn a bundled entry off, store an entry that points
+ * the asset at itself. Deleting the stored entry brings the bundled one back.
+ *
+ * The router follows one mapping, so a bundled entry whose destination is itself
+ * mapped points at the final asset. A new settings database starts with a copy
+ * of the bundled entries, so a stored copy counts as bundled.
+ */
+export const combineCrossChainMappings = (
+  automated: CrossChainMapping,
+  stored: CrossChainMapping
+): CrossChainMapping => {
+  const combined: CrossChainMapping = {
+    ...automated,
+    ...defaultCrossChainMapping,
+    ...stored
+  }
+  const out = { ...combined }
+  for (const [key, bundled] of Object.entries(defaultCrossChainMapping)) {
+    const { destChain, tokenId } = combined[key]
+    if (destChain !== bundled.destChain || tokenId !== bundled.tokenId) continue
+
+    const next = combined[toCryptoKey({ pluginId: destChain, tokenId })]
+    if (next == null) continue
+    out[key] = {
+      ...combined[key],
+      destChain: next.destChain,
+      tokenId: next.tokenId
+    }
+  }
+  return out
 }
 
 // Create a tokenId from a contract address and currency code.

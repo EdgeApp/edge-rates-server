@@ -12,6 +12,9 @@ describe('coingecko asset list', () => {
       platforms: { hyperliquid: '0x0d01dc56dcaaca66ad901c959b4011ec' }
     }
     const bad = { id: 'broken', symbol: null, name: 'Broken', platforms: {} }
-    assert.deepEqual(asCoingeckoAssetResponse([bad, good]), [undefined, good])
+    assert.deepEqual(asCoingeckoAssetResponse([bad, good]), [
+      { id: 'broken' },
+      good
+    ])
   })
 })
