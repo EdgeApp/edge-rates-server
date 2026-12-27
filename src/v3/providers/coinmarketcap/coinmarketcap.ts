@@ -30,6 +30,7 @@ import {
   toCryptoKey
 } from '../../utils'
 import { dbSettings } from '../couch'
+import { defaultTokenTypes } from '../edgerates/defaults'
 import {
   coinmarketcapMainnetCurrencyMapping,
   coinmarketcapPlatformIdMapping
@@ -192,8 +193,14 @@ const tokenMapping: RateEngine = async () => {
 
   const data = asCoinMarketCapAssetResponse(json)
 
+  // The settings documents keep the contents they were created with, so chains
+  // added since then come from the bundled defaults:
+  const tokenTypeMap = { ...defaultTokenTypes, ...tokenTypes.doc }
   const invertPlatformMapping: Record<string, string> = {}
-  for (const [key, value] of Object.entries(platformIdMappingSyncDoc.doc)) {
+  for (const [key, value] of Object.entries({
+    ...coinmarketcapPlatformIdMapping,
+    ...platformIdMappingSyncDoc.doc
+  })) {
     if (value === null) continue
     invertPlatformMapping[value] = key
   }
@@ -205,7 +212,7 @@ const tokenMapping: RateEngine = async () => {
 
     try {
       const tokenId = createTokenId(
-        tokenTypes.doc[pluginId],
+        tokenTypeMap[pluginId],
         asset.symbol,
         asset.platform.token_address
       )
