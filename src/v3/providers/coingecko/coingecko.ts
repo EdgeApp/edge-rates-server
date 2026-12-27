@@ -72,13 +72,16 @@ const fetchCoingecko = async (
   }
 }
 
-const asCoingeckoAssetResponse = asArray(
-  asObject({
-    id: asString,
-    symbol: asString,
-    name: asString,
-    platforms: asObject(asString)
-  })
+export const asCoingeckoAssetResponse = asArray(
+  // One malformed coin must not drop the whole list:
+  asMaybe(
+    asObject({
+      id: asString,
+      symbol: asString,
+      name: asString,
+      platforms: asObject(asString)
+    })
+  )
 )
 
 const asGeckoBulkUsdResponse = asObject(
@@ -187,6 +190,7 @@ const tokenMapping: RateEngine = async () => {
     platformPriority[k] ?? Number.MAX_SAFE_INTEGER
 
   for (const asset of data) {
+    if (asset == null) continue
     const platforms = Object.entries(asset.platforms)
 
     const sortedPlatforms = platforms.sort(
