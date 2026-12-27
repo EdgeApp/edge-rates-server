@@ -68,6 +68,9 @@ const providerDefaults = {
   },
   coinmonitor: {
     uri: 'http://ar.coinmonitor.info'
+  },
+  hyperliquid: {
+    uri: 'https://api.hyperliquid.xyz'
   }
 }
 
@@ -202,6 +205,12 @@ export const asConfig = asObject({
           uri: asString
         }),
         providerDefaults.coinmonitor
+      ),
+      hyperliquid: asMaybe(
+        asObject({
+          uri: asString
+        }),
+        providerDefaults.hyperliquid
       )
     }),
     providerDefaults

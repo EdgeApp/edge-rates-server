@@ -19,6 +19,30 @@ export const snooze = async (ms: number): Promise<void> => {
   await new Promise((resolve: Function) => setTimeout(resolve, ms))
 }
 
+/**
+ * Rejects if the work takes too long. The signal cancels a request, including
+ * the reading of its body.
+ */
+export const withTimeout = async <T>(
+  name: string,
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>
+): Promise<T> => {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${name} timed out after ${timeoutMs}ms`))
+      controller.abort()
+    }, timeoutMs)
+  })
+  try {
+    return await Promise.race([run(controller.signal), timeout])
+  } finally {
+    if (timer != null) clearTimeout(timer)
+  }
+}
+
 export const getNullRateArray = (rates: ReturnRate[]): ReturnRate[] => {
   return rates.filter(rate => rate.exchangeRate == null)
 }

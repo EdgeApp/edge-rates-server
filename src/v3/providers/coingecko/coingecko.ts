@@ -35,6 +35,7 @@ import {
   wasExistingMappings
 } from '../../types'
 import {
+  combineCrossChainMappings,
   createTokenId,
   expandReturnedCryptoRates,
   invertPlatformMapping,
@@ -51,6 +52,7 @@ import {
   coingeckoMainnetCurrencyMapping,
   coingeckoPlatformIdMapping
 } from './defaultPluginIdMapping'
+import { sweepHyperCoreLinks } from './hyperCoreLinks'
 
 const fetchCoingecko = async (
   input: RequestInfo,
@@ -312,6 +314,8 @@ export const mergeCrossChainMappings = (opts: {
   return { ...kept, ...swept }
 }
 
+const requestTimeoutMs = 30 * 1000
+
 /** The parts of the `rates_settings` database that the sweep uses. */
 interface SettingsDatabase {
   get: (id: string) => Promise<unknown>
@@ -320,7 +324,8 @@ interface SettingsDatabase {
 
 /** Reads the CoinGecko coin list into the `:automated` settings documents. */
 export const sweepTokenMappings = async (
-  db: SettingsDatabase
+  db: SettingsDatabase,
+  timeoutMs = requestTimeoutMs
 ): Promise<void> => {
   const json = await fetchCoingecko(
     `${config.providers.coingeckopro.uri}/api/v3/coins/list?include_platform=true`
@@ -331,11 +336,14 @@ export const sweepTokenMappings = async (
     await db.get('platformPriority')
   )
 
-  const sweep = buildCoingeckoMappings(data, {
+  const crossChainStoredDoc = asCrossChainDoc(await db.get('crosschain'))
+
+  const stored = {
     platformPriority: platformPriority.doc,
     platforms: platformIdMappingSyncDoc.doc,
     tokenTypes: tokenTypes.doc
-  })
+  }
+  const sweep = buildCoingeckoMappings(data, stored)
   if (sweep.skippedCount > 0) {
     console.error(
       `coingecko sweep skipped ${sweep.skippedCount} of ${sweep.tokenCount} coins`
@@ -350,6 +358,16 @@ export const sweepTokenMappings = async (
     ...createDefaultTokenMappings(),
     ...sweep.uidMapping
   }
+
+  const links = await sweepHyperCoreLinks({
+    crossChainMapping: combineCrossChainMappings(
+      sweep.crossChainMapping,
+      crossChainStoredDoc.doc
+    ),
+    stored,
+    timeoutMs,
+    uidMapping: { ...uidMapping, ...manualTokenMappingsSyncDoc.doc }
+  })
 
   const previousTokenMappings = automatedTokenMappingsSyncDoc.doc
   const combinedTokenMappings: TokenMap = {
@@ -373,7 +391,8 @@ export const sweepTokenMappings = async (
       rev: crossChainAutoDoc.rev,
       doc: mergeCrossChainMappings({
         // A skipped coin's entries point at the asset that has the coin's id:
-        isMissed: ({ destChain, tokenId }) => {
+        isMissed: ({ destChain, sourceChain, tokenId }) => {
+          if (!links.isComplete && sourceChain === 'hypercore') return true
           const key = toCryptoKey({ pluginId: destChain, tokenId })
           const uid = previousTokenMappings[key]
           if (uid == null) return false
@@ -383,7 +402,7 @@ export const sweepTokenMappings = async (
           )
         },
         previous: crossChainAutoDoc.doc,
-        swept: sweep.crossChainMapping,
+        swept: { ...links.mapping, ...sweep.crossChainMapping },
         uidMapping
       })
     })

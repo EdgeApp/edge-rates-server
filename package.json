@@ -20,6 +20,7 @@
     "precommit": "lint-staged && yarn test && yarn prepare",
     "prepare": "configure && npm-run-all clean -p build.* && cp ./src/utils/currencyCodeMaps.json ./lib/utils/currencyCodeMaps.json",
     "test": "mocha -r sucrase/register 'test/**/*.test.ts' --exit",
+    "nettest": "mocha --config .nettest.mocharc.json",
     "lint": "eslint --ext .js,.ts .",
     "deploy": "npm run deploy:stop && npm run deploy:start",
     "deploy:start": "pm2 start pm2.json",

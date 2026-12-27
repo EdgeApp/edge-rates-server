@@ -30,6 +30,22 @@ const usdt = {
 const usdcKey = 'ethereum_a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const baseKey = 'base_833589fcd6edb6e08f4c7c32d4f71b54bda02913'
 
+const evmAddress = '0x00000000000000000000000000000000000000AA'
+const evmKey = 'hyperevm_00000000000000000000000000000000000000aa'
+const coreKey = 'hypercore_01'
+const linked = {
+  id: 'linked',
+  symbol: 'link',
+  name: 'Linked',
+  platforms: { hyperevm: evmAddress }
+}
+const makeSpotMeta = (address: unknown): Response =>
+  new Response(
+    JSON.stringify({
+      tokens: [{ name: 'LINK', tokenId: '0x01', evmContract: { address } }]
+    })
+  )
+
 const makeMapping = (
   sourceChain: string,
   tokenId: string
@@ -42,6 +58,7 @@ const makeMapping = (
 
 describe('sweepTokenMappings', () => {
   let coins: unknown
+  let spotMeta: () => Promise<Response>
   let documents: Record<string, object>
   let errors: string[]
   let inserted: string[]
@@ -60,16 +77,17 @@ describe('sweepTokenMappings', () => {
       return { ok: true, rev: String(++rev) }
     }
   }
-  const sweep = async (): Promise<CrossChainMapping> => {
+  const sweep = async (timeoutMs?: number): Promise<CrossChainMapping> => {
     for (const doc of coingeckoSyncedDocuments) await doc.sync(db as any)
     inserted = []
-    await sweepTokenMappings(db)
+    await sweepTokenMappings(db, timeoutMs)
     const { _id, _rev, ...mappings } = documents['crosschain:automated'] as any
     return mappings
   }
 
   beforeEach(() => {
     coins = [usdc, usdt]
+    spotMeta = async () => makeSpotMeta(evmAddress)
     documents = {}
     errors = []
     inserted = []
@@ -81,6 +99,7 @@ describe('sweepTokenMappings', () => {
       if (url.includes('/coins/list')) {
         return new Response(JSON.stringify(coins))
       }
+      if (url === 'https://api.hyperliquid.xyz/info') return await spotMeta()
       return new Response('unknown url', { status: 404 })
     }
   })
@@ -133,6 +152,90 @@ describe('sweepTokenMappings', () => {
     ]
     assert.sameMembers(Object.keys(await sweep()), ['base_kept', baseKey])
     assert.include(errors, 'coingecko sweep skipped 1 of 3 coins')
+  })
+
+  it('should keep the HyperCore entries when the link step fails', async () => {
+    const failures = [
+      async () =>
+        // An error can carry a body that parses:
+        new Response(JSON.stringify({ tokens: [{}] }) + 'x'.repeat(9999), {
+          status: 502
+        }),
+      async () => new Response(JSON.stringify({ tokens: [] })),
+      async () => new Response('{}'),
+      async () => makeSpotMeta(5)
+    ]
+    for (const failure of failures) {
+      errors = []
+      spotMeta = failure
+      documents['crosschain:automated'] = {
+        hypercore_old: makeMapping('hypercore', 'old'),
+        base_delisted: makeMapping('base', 'old')
+      }
+      assert.sameMembers(Object.keys(await sweep()), ['hypercore_old', baseKey])
+      assert.strictEqual(errors.length, 1)
+      assert.isBelow(errors[0].length, 400)
+    }
+
+    spotMeta = failures[0]
+    errors = []
+    await sweep()
+    assert.include(errors[0], 'hyperliquid failed to fetch: 502')
+
+    // A good reply drops the old entries again:
+    spotMeta = async () => makeSpotMeta(evmAddress)
+    assert.deepEqual(Object.keys(await sweep()), [baseKey])
+  })
+
+  it('should link to the asset the stored documents price', async () => {
+    coins = [usdc, usdt, linked]
+    assert.strictEqual((await sweep())[coreKey].destChain, 'hyperevm')
+
+    // An override moves both chains:
+    documents.crosschain = { [evmKey]: makeMapping('hyperevm', 'override') }
+    assert.deepInclude((await sweep())[coreKey], {
+      destChain: 'ethereum',
+      tokenId: 'override'
+    })
+
+    // CoinGecko does not list it, but the manual document does:
+    coins = [usdc, usdt]
+    documents.crosschain = {}
+    assert.notProperty(await sweep(), coreKey)
+    documents.coingecko = { [evmKey]: { id: 'manual', displayName: 'Manual' } }
+    assert.strictEqual((await sweep())[coreKey].destChain, 'hyperevm')
+  })
+
+  it('should not link a chain that the settings turn off', async () => {
+    coins = [usdc, usdt, linked]
+    // Turning the chain off also drops the old entries:
+    spotMeta = async () => new Response('', { status: 500 })
+    documents['crosschain:automated'] = {
+      hypercore_old: makeMapping('hypercore', 'old')
+    }
+    documents['coingecko:platforms'] = { hypercore: null }
+    assert.deepEqual(Object.keys(await sweep()), [baseKey])
+
+    spotMeta = async () => makeSpotMeta(evmAddress)
+    documents['coingecko:platforms'] = {}
+    assert.property(await sweep(), coreKey)
+    documents.tokenTypes = { hypercore: null }
+    assert.notProperty(await sweep(), coreKey)
+  })
+
+  it('should not wait forever for the links', async () => {
+    documents['crosschain:automated'] = {
+      hypercore_old: makeMapping('hypercore', 'old')
+    }
+    const stalled = new Response(new ReadableStream())
+    for (const stall of [
+      async () => await new Promise<Response>(() => {}),
+      async () => stalled
+    ]) {
+      spotMeta = stall
+      assert.property(await sweep(10), 'hypercore_old')
+    }
+    assert.match(errors[0], /hyperliquid timed out/)
   })
 
   it('should store nothing when the reply format changed', async () => {
