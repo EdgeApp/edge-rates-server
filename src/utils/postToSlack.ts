@@ -1,6 +1,7 @@
 import fetch from 'node-fetch'
 
 import { config } from './../config'
+import { hideFetchUrl } from './fetchErrors'
 import { logger } from './utils'
 
 const { slackWebhookUrl } = config
@@ -29,6 +30,6 @@ export const slackPoster = async (text: string): Promise<void> => {
       })
     })
   } catch (e) {
-    logger('Could not log DB error to Slack', e)
+    logger('Could not log DB error to Slack', hideFetchUrl(e))
   }
 }

@@ -10,6 +10,7 @@
 - changed: Ask Coinstore for the LLD price only after coinmarketcap and coingecko, since its last trade can be days old
 - changed: Ask currencyconverter for each currency's past dates in ranged requests of one currency pair each instead of one request per date, asking again for each date a range request failed on or left out
 - changed: Timestamp the pm2 logs
+- fixed: Keep the Slack webhook URL out of the logs when a Slack post fails
 - fixed: Ignore zero prices from coingecko and coinmarketcap, and coingecko prices more than 30 days old, so the next provider is asked instead
 - fixed: Read the LLD price from Coinstore's latest LLD trade, since Coinstore removed the single-symbol price URL
 - fixed: Keep the currencyconverter rates that did arrive when one of its requests fails, rather than discarding every rate it fetched for that lookup
