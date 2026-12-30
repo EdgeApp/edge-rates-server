@@ -5,6 +5,7 @@
       "script": "lib/v3/index.js",
       "instances": "max",
       "exec_mode": "cluster",
+      "time": true,
       "error_file": "/var/log/pm2/ratesServer.error.log",
       "out_file": "/var/log/pm2/ratesServer.out.log"
     },
@@ -12,6 +13,7 @@
       "name": "ratesEngines",
       "script": "lib/v3/indexEngines.js",
       "cron_restart": "0 0 15 * * ?",
+      "time": true,
       "error_file": "/var/log/pm2/ratesEngines.error.log",
       "out_file": "/var/log/pm2/ratesEngines.out.log"
     }

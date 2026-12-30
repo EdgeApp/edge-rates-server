@@ -8,6 +8,7 @@ import { couch } from './couch'
 import { currencyconverter } from './currencyconverter'
 import { edgerates } from './edgerates/edgerates'
 import { midgard } from './midgard'
+import { openexchangerates } from './openexchangerates'
 import { redis } from './redis'
 import { wazirx } from './wazirx'
 
@@ -15,13 +16,14 @@ import { wazirx } from './wazirx'
 const looselyOrderedProviders: RateProvider[] = [
   edgerates,
   // coinmonitor, // down?
-  coinstore,
   midgard,
   wazirx,
   coinmarketcap,
   coingecko,
+  coinstore, // LLD only, and its last trade can be days old
   constantRates,
   currencyconverter,
+  openexchangerates,
   couch,
   redis
 ]
