@@ -1,5 +1,6 @@
 import { assert } from 'chai'
 import { describe, it } from 'mocha'
+import { join, sep } from 'path'
 
 import { asConfig, asFixedRates } from '../src/config'
 import type * as FixedRatesModule from '../src/v3/fixedRates'
@@ -7,7 +8,9 @@ import type { GetRatesParams, RateDocument } from '../src/v3/types'
 
 // Load the fixed-rates module with Redis, getRates and every provider module
 // replaced by modules that throw on any use, so an answer that reached any of
-// them fails the test. The real modules go back into the cache right after:
+// them fails the test. Every other `src` module loads afresh with it, since a
+// copy another test file cached is bound to the real ones. The real modules
+// go back into the cache right after:
 const throwingModules = [
   '../src/v3/getRates',
   '../src/v3/providers/redis',
@@ -15,14 +18,17 @@ const throwingModules = [
   '../src/v3/providers/couch',
   '../src/utils/dbUtils'
 ]
+const sourcePath = join(__dirname, '../src') + sep
 const loadIsolated = (): typeof FixedRatesModule => {
   const fixedRatesPath = require.resolve('../src/v3/fixedRates')
-  const saved = new Map<string, NodeModule | undefined>()
-  for (const name of [...throwingModules, '../src/v3/fixedRates']) {
-    const path = require.resolve(name)
-    saved.set(path, require.cache[path])
-    require.cache[path] = undefined
+  const takeSourceModules = (): Array<[string, NodeModule | undefined]> => {
+    const taken = Object.entries(require.cache).filter(([path]) =>
+      path.startsWith(sourcePath)
+    )
+    for (const [path] of taken) require.cache[path] = undefined
+    return taken
   }
+  const saved = takeSourceModules()
   for (const name of throwingModules) {
     const path = require.resolve(name)
     const exports = new Proxy(
@@ -43,12 +49,10 @@ const loadIsolated = (): typeof FixedRatesModule => {
   try {
     return require(fixedRatesPath)
   } finally {
-    // The isolated fixed-rates module leaves the cache too, so other test
-    // files load the real one:
-    saved.forEach((module, path) => {
-      if (module == null) require.cache[path] = undefined
-      else require.cache[path] = module
-    })
+    // The isolated modules leave the cache too, so other test files load the
+    // real ones:
+    takeSourceModules()
+    for (const [path, module] of saved) require.cache[path] = module
   }
 }
 const { checkFixedRates, fixedRatesV3, perUsdOf, usdOf } = loadIsolated()
